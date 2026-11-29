@@ -1,0 +1,569 @@
+From 21f2310aa047f065c2919f60c8550ec53afd0e21 Mon Sep 17 00:00:00 2001
+From: Vishal Tejwani <test@Vishals-Macbook.local>
+Date: Sun, 10 May 2026 20:30:43 +0530
+Subject: [PATCH 01/17] photonfeeder: add per-feeder pocket calibration via top
+ camera vision
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Adds PocketCalibrator, which moves the top camera over the feeder's pick
+location, runs a CvPipeline to detect the pocket center, and writes the
+measured X/Y offset back to PhotonFeeder.setOffset(). Corrections larger
+than 2.5mm are rejected as likely vision errors.
+
+The default pipeline uses BlurGaussian → MaskCircle (ROI) → grayscale →
+Otsu-inverted threshold → FindContours → FilterContours → MinAreaRect to
+find the pocket. The pipeline is editable per-feeder via OpenPnP's
+CvPipeline editor UI.
+
+PocketCalibrationPanel wires the calibrator into the feeder config wizard
+(Calibrate Pocket Now / Edit Pipeline / Reset Pipeline / ROI radius
+spinner). PhotonFeeder gains a @Element(required=false) pocketCalibrator
+field with getter/setter so the calibrator serialises with the machine
+config.
+
+Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
+---
+ .../openpnp/machine/photon/PhotonFeeder.java  |  14 +
+ .../calibration/PocketCalibrationPanel.java   | 171 ++++++++++++
+ .../photon/calibration/PocketCalibrator.java  | 244 ++++++++++++++++++
+ .../sheets/gui/FeederConfigurationWizard.java |   3 +
+ .../PocketCalibrator-default-pipeline.xml     |  36 +++
+ 5 files changed, 468 insertions(+)
+ create mode 100644 src/main/java/org/openpnp/machine/photon/calibration/PocketCalibrationPanel.java
+ create mode 100644 src/main/java/org/openpnp/machine/photon/calibration/PocketCalibrator.java
+ create mode 100644 src/main/resources/org/openpnp/machine/photon/calibration/PocketCalibrator-default-pipeline.xml
+
+diff --git a/src/main/java/org/openpnp/machine/photon/PhotonFeeder.java b/src/main/java/org/openpnp/machine/photon/PhotonFeeder.java
+index 8265c64b..cd7884e8 100644
+--- a/src/main/java/org/openpnp/machine/photon/PhotonFeeder.java
++++ b/src/main/java/org/openpnp/machine/photon/PhotonFeeder.java
+@@ -47,6 +47,7 @@ import org.openpnp.spi.PickOffsetCorrectableFeeder;
+ import org.openpnp.spi.PropertySheetHolder;
+ import org.openpnp.util.MovableUtils;
+ import org.pmw.tinylog.Logger;
++import org.openpnp.machine.photon.calibration.PocketCalibrator;
+ import org.simpleframework.xml.Attribute;
+ import org.simpleframework.xml.Element;
+ 
+@@ -72,6 +73,9 @@ public class PhotonFeeder extends ReferenceFeeder implements PickOffsetCorrectab
+     @Element(required = false)
+     private PickOffsetCorrection.Nudging pickOffsetCorrection = new PickOffsetCorrection.Nudging();
+ 
++    @Element(required = false)
++    private PocketCalibrator pocketCalibrator;
++
+     private static PhotonBusInterface photonBus;
+ 
+     @Attribute(required = false)
+@@ -173,6 +177,16 @@ public class PhotonFeeder extends ReferenceFeeder implements PickOffsetCorrectab
+         pickOffsetCorrection.reset();
+     }
+ 
++    public PocketCalibrator getPocketCalibrator() {
++        return pocketCalibrator;
++    }
++
++    public void setPocketCalibrator(PocketCalibrator pocketCalibrator) {
++        PocketCalibrator oldValue = this.pocketCalibrator;
++        this.pocketCalibrator = pocketCalibrator;
++        firePropertyChange("pocketCalibrator", oldValue, pocketCalibrator);
++    }
++
+     public boolean getMoveWhileFeeding() {
+         return moveWhileFeeding;
+     }
+diff --git a/src/main/java/org/openpnp/machine/photon/calibration/PocketCalibrationPanel.java b/src/main/java/org/openpnp/machine/photon/calibration/PocketCalibrationPanel.java
+new file mode 100644
+index 00000000..4cb97cb9
+--- /dev/null
++++ b/src/main/java/org/openpnp/machine/photon/calibration/PocketCalibrationPanel.java
+@@ -0,0 +1,171 @@
++package org.openpnp.machine.photon.calibration;
++
++import java.awt.event.ActionEvent;
++import javax.swing.AbstractAction;
++import javax.swing.JButton;
++import javax.swing.JLabel;
++import javax.swing.JOptionPane;
++import javax.swing.JPanel;
++import javax.swing.JSpinner;
++import javax.swing.SpinnerNumberModel;
++import javax.swing.border.TitledBorder;
++import javax.swing.BorderFactory;
++
++import org.openpnp.gui.MainFrame;
++import org.openpnp.gui.support.Icons;
++import org.openpnp.model.Configuration;
++import org.openpnp.machine.photon.PhotonFeeder;
++import org.openpnp.spi.Camera;
++import org.openpnp.spi.Machine;
++import org.openpnp.util.UiUtils;
++import org.openpnp.vision.pipeline.ui.CvPipelineEditor;
++import org.openpnp.vision.pipeline.ui.CvPipelineEditorDialog;
++
++import com.jgoodies.forms.layout.ColumnSpec;
++import com.jgoodies.forms.layout.FormLayout;
++import com.jgoodies.forms.layout.FormSpecs;
++import com.jgoodies.forms.layout.RowSpec;
++
++/**
++ * UI panel for pocket calibration controls. Add this panel to
++ * PhotonFeederConfigurationWizard's createUI() method.
++ *
++ * Provides:
++ *   - "Calibrate Pocket" button: runs PocketCalibrator on the feeder
++ *   - "Edit Pipeline" button: opens OpenPnP's CvPipeline editor
++ *   - "Reset Pipeline" button: restores the default pipeline
++ *   - ROI radius spinner: adjusts the search radius
++ */
++public class PocketCalibrationPanel extends JPanel {
++
++    private final PhotonFeeder feeder;
++    private PocketCalibrator calibrator;
++    private final JSpinner roiSpinner;
++
++    public PocketCalibrationPanel(PhotonFeeder feeder) {
++        this.feeder = feeder;
++        this.calibrator = getOrCreateCalibrator(feeder);
++
++        setBorder(new TitledBorder(null, "Pocket Calibration",
++                TitledBorder.LEADING, TitledBorder.TOP, null, null));
++
++        setLayout(new FormLayout(new ColumnSpec[]{
++                FormSpecs.RELATED_GAP_COLSPEC,
++                ColumnSpec.decode("default:grow"),
++                FormSpecs.RELATED_GAP_COLSPEC,
++                FormSpecs.DEFAULT_COLSPEC,
++                FormSpecs.RELATED_GAP_COLSPEC,
++                FormSpecs.DEFAULT_COLSPEC,
++                FormSpecs.RELATED_GAP_COLSPEC,
++                FormSpecs.DEFAULT_COLSPEC,
++                FormSpecs.RELATED_GAP_COLSPEC,},
++                new RowSpec[]{
++                FormSpecs.RELATED_GAP_ROWSPEC,
++                FormSpecs.DEFAULT_ROWSPEC,
++                FormSpecs.RELATED_GAP_ROWSPEC,
++                FormSpecs.DEFAULT_ROWSPEC,
++                FormSpecs.RELATED_GAP_ROWSPEC,}));
++
++        // Row 1: ROI controls + Edit Pipeline + Reset
++        JLabel roiLabel = new JLabel("ROI radius (mm):");
++        add(roiLabel, "2, 2, right, default");
++
++        roiSpinner = new JSpinner(new SpinnerNumberModel(
++                calibrator.getRoiRadiusMm(), 0.5, 20.0, 0.5));
++        roiSpinner.addChangeListener(e ->
++                calibrator.setRoiRadiusMm((Double) roiSpinner.getValue()));
++        add(roiSpinner, "4, 2");
++
++        JButton editPipelineBtn = new JButton(editPipelineAction);
++        add(editPipelineBtn, "6, 2");
++
++        JButton resetBtn = new JButton(resetPipelineAction);
++        add(resetBtn, "8, 2");
++
++        // Row 2: Big Calibrate button (full width)
++        JButton calibrateBtn = new JButton(calibrateAction);
++        calibrateBtn.setText("Calibrate Pocket Now");
++        add(calibrateBtn, "2, 4, 7, 1, fill, fill");
++    }
++
++    /**
++     * Look up an existing calibrator on the feeder, or create one.
++     * Persists by being stored on the feeder via setPocketCalibrator().
++     */
++    private PocketCalibrator getOrCreateCalibrator(PhotonFeeder feeder) {
++        // PhotonFeeder must be modified to add getPocketCalibrator/setPocketCalibrator
++        // and serialize it as a child element.
++        PocketCalibrator c = feeder.getPocketCalibrator();
++        if (c == null) {
++            c = new PocketCalibrator();
++            feeder.setPocketCalibrator(c);
++        }
++        return c;
++    }
++
++    private final AbstractAction calibrateAction = new AbstractAction("Calibrate") {
++        @Override
++        public void actionPerformed(ActionEvent e) {
++            UiUtils.submitUiMachineTask(() -> {
++                Machine machine = Configuration.get().getMachine();
++                Camera camera = machine.getDefaultHead().getDefaultCamera();
++                PocketCalibrator.Result result = calibrator.calibrate(feeder, camera);
++                // Show result on EDT
++                javax.swing.SwingUtilities.invokeLater(() -> {
++                    if (result.success) {
++                        JOptionPane.showMessageDialog(
++                                PocketCalibrationPanel.this,
++                                result.message,
++                                "Pocket Calibration",
++                                JOptionPane.INFORMATION_MESSAGE);
++                    } else {
++                        JOptionPane.showMessageDialog(
++                                PocketCalibrationPanel.this,
++                                result.message,
++                                "Pocket Calibration Failed",
++                                JOptionPane.WARNING_MESSAGE);
++                    }
++                });
++                return null;
++            });
++        }
++    };
++
++    private final AbstractAction editPipelineAction = new AbstractAction("Edit Pipeline") {
++        @Override
++        public void actionPerformed(ActionEvent e) {
++            UiUtils.messageBoxOnException(() -> {
++                Machine machine = Configuration.get().getMachine();
++                Camera camera = machine.getDefaultHead().getDefaultCamera();
++                // Use a clone so user can cancel the edit
++                org.openpnp.vision.pipeline.CvPipeline pipeline =
++                        calibrator.getPipeline().clone();
++                pipeline.setProperty("camera", camera);
++                pipeline.setProperty("feeder", feeder);
++
++                CvPipelineEditor editor = new CvPipelineEditor(pipeline);
++                CvPipelineEditorDialog dialog = new CvPipelineEditorDialog(
++                        MainFrame.get(),
++                        feeder.getName() + " — Pocket Calibration Pipeline",
++                        editor);
++                dialog.setVisible(true);
++
++                // On close, save the edited pipeline back
++                calibrator.setPipeline(pipeline);
++            });
++        }
++    };
++
++    private final AbstractAction resetPipelineAction = new AbstractAction("Reset Pipeline") {
++        @Override
++        public void actionPerformed(ActionEvent e) {
++            int confirm = JOptionPane.showConfirmDialog(
++                    PocketCalibrationPanel.this,
++                    "Reset pocket calibration pipeline to default?",
++                    "Reset Pipeline", JOptionPane.YES_NO_OPTION);
++            if (confirm == JOptionPane.YES_OPTION) {
++                calibrator.resetPipeline();
++            }
++        }
++    };
++}
+diff --git a/src/main/java/org/openpnp/machine/photon/calibration/PocketCalibrator.java b/src/main/java/org/openpnp/machine/photon/calibration/PocketCalibrator.java
+new file mode 100644
+index 00000000..5935ca59
+--- /dev/null
++++ b/src/main/java/org/openpnp/machine/photon/calibration/PocketCalibrator.java
+@@ -0,0 +1,244 @@
++package org.openpnp.machine.photon.calibration;
++
++import java.io.IOException;
++import java.io.InputStream;
++import java.util.List;
++import java.util.concurrent.Callable;
++
++import org.openpnp.machine.photon.PhotonFeeder;
++import org.openpnp.model.Configuration;
++import org.openpnp.model.Length;
++import org.openpnp.model.LengthUnit;
++import org.openpnp.model.Location;
++import org.openpnp.spi.Camera;
++import org.openpnp.spi.Machine;
++import org.openpnp.util.MovableUtils;
++import org.openpnp.util.UiUtils;
++import org.openpnp.util.VisionUtils;
++import org.openpnp.vision.pipeline.CvPipeline;
++import org.openpnp.vision.pipeline.CvStage;
++import org.opencv.core.KeyPoint;
++import org.opencv.core.Point;
++import org.simpleframework.xml.Element;
++import org.simpleframework.xml.Root;
++import org.simpleframework.xml.core.Commit;
++import org.simpleframework.xml.core.Persist;
++import org.slf4j.Logger;
++import org.slf4j.LoggerFactory;
++
++/**
++ * Calibrates a PhotonFeeder's pocket location by capturing the top camera
++ * over the feeder's pick location, running a CvPipeline to find the pocket
++ * center, computing the offset between detected center and image center,
++ * and writing that offset to PhotonFeeder.setOffset().
++ *
++ * The CvPipeline is editable per-feeder via OpenPnP's pipeline editor UI.
++ * The default pipeline performs: BlurGaussian -> MaskCircle (ROI) ->
++ * ConvertColor (gray) -> Threshold (Otsu, inverted) -> FindContours ->
++ * FilterContours (by area) -> MinAreaRect -> draw result.
++ *
++ * Safety: refuses to write offsets larger than MAX_CORRECTION_MM.
++ */
++@Root
++public class PocketCalibrator {
++
++    private static final Logger LOG = LoggerFactory.getLogger(PocketCalibrator.class);
++
++    /** Max allowed correction. Anything larger is treated as a vision error. */
++    public static final double MAX_CORRECTION_MM = 2.5;
++
++    /** ROI radius (mm) around the expected pocket center to constrain search. */
++    @Element(required = false)
++    private double roiRadiusMm = 3.0;
++
++    @Element(required = false)
++    private CvPipeline pipeline = createDefaultPipeline();
++
++    /**
++     * Result of a calibration attempt.
++     */
++    public static class Result {
++        public final boolean success;
++        public final String message;
++        public final Location measuredOffset;       // mm, dx/dy
++        public final Location newFeederOffset;      // mm, what was written
++        public final Point pocketPixelCenter;       // pixel coords in capture
++        public final double pocketAreaPx;
++
++        public Result(boolean success, String message,
++                      Location measuredOffset, Location newFeederOffset,
++                      Point pocketPixelCenter, double pocketAreaPx) {
++            this.success = success;
++            this.message = message;
++            this.measuredOffset = measuredOffset;
++            this.newFeederOffset = newFeederOffset;
++            this.pocketPixelCenter = pocketPixelCenter;
++            this.pocketAreaPx = pocketAreaPx;
++        }
++    }
++
++    /**
++     * Run calibration on the given feeder using the given camera.
++     * Must be called inside machine.execute() / a machine task.
++     */
++    public Result calibrate(PhotonFeeder feeder, Camera camera) throws Exception {
++        Location pickLocation = feeder.getPickLocation()
++                .convertToUnits(LengthUnit.Millimeters);
++        Location currentOffset = feeder.getOffset()
++                .convertToUnits(LengthUnit.Millimeters);
++
++        LOG.info("Calibrating pocket for feeder '{}' at pick {}, current offset {}",
++                feeder.getName(), pickLocation, currentOffset);
++
++        // Move camera to pick X/Y, keep camera's own Z and rotation
++        Location cameraLoc = camera.getLocation();
++        Location target = cameraLoc.derive(pickLocation, true, true, false, false);
++        MovableUtils.moveToLocationAtSafeZ(camera, target);
++        camera.moveTo(target);
++        Thread.sleep(300);
++
++        // Run the pipeline
++        try (CvPipeline p = pipeline) {
++            p.setProperty("camera", camera);
++            p.setProperty("feeder", feeder);
++            p.setProperty("MaskCircle.diameter",
++                    new Length(roiRadiusMm * 2.0, LengthUnit.Millimeters));
++            p.process();
++
++            // Pipeline expected to expose a "result" stage that produces a
++            // single point (the pocket center) — either as KeyPoint, Point,
++            // or RotatedRect center. Look for any of these.
++            Point pocketPixel = extractCenterFromPipeline(p);
++            if (pocketPixel == null) {
++                return new Result(false,
++                        "No pocket detected by pipeline. "
++                        + "Edit the pipeline to debug.",
++                        null, null, null, 0);
++            }
++
++            // Convert pixel offset to mm
++            org.openpnp.machine.reference.camera.AbstractSettlingCamera ascam = null;
++            // Use VisionUtils which handles units-per-pixel correctly
++            Location detectedMachineLoc = VisionUtils.getPixelLocation(
++                    camera, pocketPixel.x, pocketPixel.y);
++            detectedMachineLoc = detectedMachineLoc.convertToUnits(LengthUnit.Millimeters);
++
++            // Measured offset = where the pocket actually is, minus where we expected
++            Location measuredOffset = detectedMachineLoc.subtract(pickLocation);
++            measuredOffset = measuredOffset.derive(null, null, 0.0, 0.0); // X/Y only
++
++            double mag = Math.sqrt(measuredOffset.getX() * measuredOffset.getX()
++                                 + measuredOffset.getY() * measuredOffset.getY());
++
++            LOG.info("Detected pocket at pixel ({}, {}) -> machine {} -> offset {} (|{}|mm)",
++                    pocketPixel.x, pocketPixel.y, detectedMachineLoc,
++                    measuredOffset, mag);
++
++            if (mag > MAX_CORRECTION_MM) {
++                return new Result(false,
++                        String.format("Measured offset %.3fmm exceeds safety limit %.1fmm. "
++                                    + "Likely vision error.", mag, MAX_CORRECTION_MM),
++                        measuredOffset, null, pocketPixel, 0);
++            }
++
++            // New feeder offset = current + measured (additive, so re-running converges)
++            Location newFeederOffset = new Location(LengthUnit.Millimeters,
++                    currentOffset.getX() + measuredOffset.getX(),
++                    currentOffset.getY() + measuredOffset.getY(),
++                    currentOffset.getZ(),
++                    currentOffset.getRotation());
++
++            feeder.setOffset(newFeederOffset);
++            LOG.info("Wrote new feeder offset: {}", newFeederOffset);
++
++            return new Result(true,
++                    String.format("OK. Offset adjusted by dx=%+.3f dy=%+.3f mm.",
++                            measuredOffset.getX(), measuredOffset.getY()),
++                    measuredOffset, newFeederOffset, pocketPixel, 0);
++        }
++    }
++
++    /**
++     * Find the detected center from the pipeline output. Looks for the last
++     * stage that produced a single Point, KeyPoint, or RotatedRect.
++     */
++    private Point extractCenterFromPipeline(CvPipeline pipeline) {
++        // Walk stages in reverse, take the first usable result
++        List<CvStage> stages = pipeline.getStages();
++        for (int i = stages.size() - 1; i >= 0; i--) {
++            CvStage stage = stages.get(i);
++            CvStage.Result r = pipeline.getResult(stage);
++            if (r == null || r.model == null) {
++                continue;
++            }
++            Object m = r.model;
++            if (m instanceof Point) {
++                return (Point) m;
++            }
++            if (m instanceof KeyPoint) {
++                return ((KeyPoint) m).pt;
++            }
++            if (m instanceof org.opencv.core.RotatedRect) {
++                return ((org.opencv.core.RotatedRect) m).center;
++            }
++            if (m instanceof java.util.List) {
++                java.util.List<?> list = (java.util.List<?>) m;
++                if (!list.isEmpty()) {
++                    Object first = list.get(0);
++                    if (first instanceof Point) {
++                        return (Point) first;
++                    }
++                    if (first instanceof KeyPoint) {
++                        return ((KeyPoint) first).pt;
++                    }
++                    if (first instanceof org.opencv.core.RotatedRect) {
++                        return ((org.opencv.core.RotatedRect) first).center;
++                    }
++                }
++            }
++        }
++        return null;
++    }
++
++    public CvPipeline getPipeline() {
++        return pipeline;
++    }
++
++    public void setPipeline(CvPipeline pipeline) {
++        this.pipeline = pipeline;
++    }
++
++    public double getRoiRadiusMm() {
++        return roiRadiusMm;
++    }
++
++    public void setRoiRadiusMm(double roiRadiusMm) {
++        this.roiRadiusMm = roiRadiusMm;
++    }
++
++    /**
++     * Default pipeline loaded from XML resource. The pipeline is editable
++     * via OpenPnP's CvPipeline editor UI — same as fiducial alignment.
++     */
++    public static CvPipeline createDefaultPipeline() {
++        try (InputStream in = PocketCalibrator.class.getResourceAsStream(
++                "PocketCalibrator-default-pipeline.xml")) {
++            if (in == null) {
++                throw new IOException("Default pipeline resource not found");
++            }
++            String xml = new String(in.readAllBytes());
++            return new CvPipeline(xml);
++        }
++        catch (Exception e) {
++            LOG.error("Failed to load default pocket calibration pipeline", e);
++            return new CvPipeline();
++        }
++    }
++
++    /**
++     * Reset to default pipeline (called from UI button).
++     */
++    public void resetPipeline() {
++        this.pipeline = createDefaultPipeline();
++    }
++}
+diff --git a/src/main/java/org/openpnp/machine/photon/sheets/gui/FeederConfigurationWizard.java b/src/main/java/org/openpnp/machine/photon/sheets/gui/FeederConfigurationWizard.java
+index a8f36d40..61dba845 100644
+--- a/src/main/java/org/openpnp/machine/photon/sheets/gui/FeederConfigurationWizard.java
++++ b/src/main/java/org/openpnp/machine/photon/sheets/gui/FeederConfigurationWizard.java
+@@ -27,6 +27,7 @@ import org.openpnp.gui.support.LengthConverter;
+ import org.openpnp.gui.support.MutableLocationProxy;
+ import org.openpnp.gui.support.PartsComboBoxModel;
+ import org.openpnp.machine.photon.PhotonFeeder;
++import org.openpnp.machine.photon.calibration.PocketCalibrationPanel;
+ import org.openpnp.model.Configuration;
+ import org.openpnp.model.Part;
+ import org.openpnp.util.UiUtils;
+@@ -262,6 +263,8 @@ public class FeederConfigurationWizard extends AbstractConfigurationWizard {
+ 		moveWhileFeedingCheckBox = new JCheckBox();
+ 		locationPanel.add(moveWhileFeedingCheckBox, "4, 8, left, default"); //$NON-NLS-1$
+ 		moveWhileFeedingCheckBox.setToolTipText(Translations.getString("FeederConfigurationWizard.LocationPanel.moveWhileFeedingLabel.toolTipText"));
++
++		contentPanel.add(new PocketCalibrationPanel(feeder));
+ 	}
+ 
+ 	AutoBinding<PhotonFeeder, Object, SlotProxy, Object> binding;
+diff --git a/src/main/resources/org/openpnp/machine/photon/calibration/PocketCalibrator-default-pipeline.xml b/src/main/resources/org/openpnp/machine/photon/calibration/PocketCalibrator-default-pipeline.xml
+new file mode 100644
+index 00000000..c7b6c650
+--- /dev/null
++++ b/src/main/resources/org/openpnp/machine/photon/calibration/PocketCalibrator-default-pipeline.xml
+@@ -0,0 +1,36 @@
++<cv-pipeline>
++  <stages>
++    <!-- Capture from the camera (the calibrator sets 'camera' property before running) -->
++    <cv-stage class="org.openpnp.vision.pipeline.stages.ImageCapture" name="Capture" enabled="true" default-light="true" settle-first="true" count="1"/>
++
++    <!-- Light blur to reduce sensor noise -->
++    <cv-stage class="org.openpnp.vision.pipeline.stages.BlurGaussian" name="Blur" enabled="true" kernel-size="5"/>
++
++    <!-- Mask to a circular ROI around image center.
++         Diameter is overridden at runtime by PocketCalibrator (roiRadiusMm * 2). -->
++    <cv-stage class="org.openpnp.vision.pipeline.stages.MaskCircle" name="MaskROI" enabled="true" diameter="200"/>
++
++    <!-- Convert to grayscale for thresholding -->
++    <cv-stage class="org.openpnp.vision.pipeline.stages.ConvertColor" name="Gray" enabled="true" conversion="Bgr2Gray"/>
++
++    <!-- Otsu inverted: pocket (dark) becomes white blob -->
++    <cv-stage class="org.openpnp.vision.pipeline.stages.Threshold" name="Threshold" enabled="true" auto="true" invert="true" threshold="0"/>
++
++    <!-- Morphological close to fill small gaps -->
++    <cv-stage class="org.openpnp.vision.pipeline.stages.ImageWriteDebug" name="Debug-Threshold" enabled="false" prefix="pocket-thr-" suffix=".png"/>
++
++    <!-- Find external contours -->
++    <cv-stage class="org.openpnp.vision.pipeline.stages.FindContours" name="Contours" enabled="true" retrieval-mode="External" approximation-method="Simple"/>
++
++    <!-- Filter by area (in pixels). Tune these to match pocket size at your camera resolution.
++         For 0603 pocket (~1.1mm) at typical top-cam UPP of ~0.013-0.04 mm/px,
++         expect ~700-7000 px^2. Defaults are wide. -->
++    <cv-stage class="org.openpnp.vision.pipeline.stages.FilterContours" name="FilterContours" enabled="true" min-area="200.0" max-area="50000.0"/>
++
++    <!-- Pick the contour closest to image center, returns RotatedRect -->
++    <cv-stage class="org.openpnp.vision.pipeline.stages.MinAreaRectContours" name="PocketRect" enabled="true"/>
++
++    <!-- Draw result on the image for debugging in the pipeline editor -->
++    <cv-stage class="org.openpnp.vision.pipeline.stages.DrawRotatedRects" name="Draw" enabled="true" rotated-rects-stage-name="PocketRect" thickness="2" draw-rect-center="true" rect-center-radius="6"/>
++  </stages>
++</cv-pipeline>
+-- 
+2.34.1
+

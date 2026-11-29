@@ -1,0 +1,27 @@
+From 1bfff3316fdc14919abdf0115a75a922cbc82c2a Mon Sep 17 00:00:00 2001
+From: Vishal Tejwani <placestation@zohomail.in>
+Date: Sun, 29 Nov 2026 14:28:13 +0000
+Subject: [PATCH 4/6] PlaceStation REV5: USB product name 'PlaceStation',
+ manufacturer 'TIPL'
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_011NiShcAfGsGvUAtrDHrphv
+---
+ ini/stm32f4.ini | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/ini/stm32f4.ini b/ini/stm32f4.ini
+index 4db75f6..c181461 100644
+--- a/ini/stm32f4.ini
++++ b/ini/stm32f4.ini
+@@ -123,6 +123,7 @@ board             = marlin_placestation_rev5
+ build_flags       = ${stm32_variant.build_flags}
+   -DARDUINO_BLACK_F407VE
+   -DUSBD_USE_CDC_COMPOSITE -DUSE_USB_FS
++  -DUSB_MANUFACTURER=\"TIPL\" -DUSB_PRODUCT=\"PlaceStation\"
+ extra_scripts     = ${stm32_variant.extra_scripts}
+ 
+ #
+-- 
+2.34.1
+

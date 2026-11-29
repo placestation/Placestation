@@ -1,0 +1,294 @@
+From 869426c49c0c31b5367f0847a700c6e2d102aa14 Mon Sep 17 00:00:00 2001
+From: Vishal Tejwani <placestation@zohomail.in>
+Date: Sun, 29 Nov 2026 19:20:18 +0000
+Subject: [PATCH 15/17] OpenPnpCaptureCamera: fix native crashes on stream
+ reopen/close
+
+Property holders kept calling into closed streams (and a released
+capture context after close()), and nothing serialized the UI thread's
+property reads against the camera thread's openStream/close. Both
+crash the JVM in libopenpnp-capture (SIGSEGV in
+Context::getStreamPropertyLimits / Context::openStream).
+
+- one static NATIVE_LOCK around every native call of all cameras
+- detach property holders before closing a stream, under the lock
+- close() releases the context, then starts a fresh one and forgets the
+  stale device/format so open() resolves them again
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_011NiShcAfGsGvUAtrDHrphv
+---
+ .../camera/OpenPnpCaptureCamera.java          | 124 +++++++++++++-----
+ 1 file changed, 92 insertions(+), 32 deletions(-)
+
+diff --git a/src/main/java/org/openpnp/machine/reference/camera/OpenPnpCaptureCamera.java b/src/main/java/org/openpnp/machine/reference/camera/OpenPnpCaptureCamera.java
+index 1dd8266a..736a1500 100644
+--- a/src/main/java/org/openpnp/machine/reference/camera/OpenPnpCaptureCamera.java
++++ b/src/main/java/org/openpnp/machine/reference/camera/OpenPnpCaptureCamera.java
+@@ -39,6 +39,14 @@ import org.simpleframework.xml.Element;
+ import org.simpleframework.xml.core.Commit;
+ 
+ public class OpenPnpCaptureCamera extends ReferenceCamera implements Runnable {
++    /**
++     * openpnp-capture's native Context is not thread safe, and calling it with a stream that was
++     * already closed (or a context that was already released) crashes the whole JVM (SIGSEGV in
++     * Context::getStreamPropertyLimits / Context::openStream). All native calls of all cameras go
++     * through this lock, and property holders re-read their stream inside it.
++     */
++    static final Object NATIVE_LOCK = new Object();
++
+     private OpenPnpCapture capture = new OpenPnpCapture();
+ 
+     private CaptureDevice device;
+@@ -108,14 +116,20 @@ public class OpenPnpCaptureCamera extends ReferenceCamera implements Runnable {
+              * which can happen, if you disconnect the USB port and then try to capture from a pipeline.  
+              */
+             long timeout = System.currentTimeMillis()+500;
+-            while (!stream.hasNewFrame()) {
++            while (true) {
++                synchronized (NATIVE_LOCK) {
++                    if (stream == null) {
++                        return null;
++                    }
++                    if (stream.hasNewFrame()) {
++                        return stream.capture();
++                    }
++                }
+                 Thread.yield();
+                 if (System.currentTimeMillis() > timeout) {
+                     return null;
+                 }
+             }
+-            BufferedImage img = stream.capture();
+-            return img;
+         }
+         catch (Exception e) {
+             return null;
+@@ -131,7 +145,9 @@ public class OpenPnpCaptureCamera extends ReferenceCamera implements Runnable {
+     @Override
+     public synchronized boolean hasNewFrame() {
+         if (isOpen()) {
+-            return stream.hasNewFrame();
++            synchronized (NATIVE_LOCK) {
++                return stream != null && stream.hasNewFrame();
++            }
+         }        
+         return false;
+     }
+@@ -140,16 +156,7 @@ public class OpenPnpCaptureCamera extends ReferenceCamera implements Runnable {
+     public synchronized void open() throws Exception {
+         stop();
+ 
+-        if (stream != null) {
+-            try {
+-                stream.close();
+-            }
+-            catch (Exception e) {
+-                e.printStackTrace();
+-            }
+-            stream = null;
+-        }
+-        setPropertiesStream(stream);
++        closeStream();
+ 
+         clearCalibrationCache();
+         
+@@ -200,7 +207,9 @@ public class OpenPnpCaptureCamera extends ReferenceCamera implements Runnable {
+             width = null;
+             height = null;
+ 
+-            stream = device.openStream(format);
++            synchronized (NATIVE_LOCK) {
++                stream = device.openStream(format);
++            }
+             setPropertiesStream(stream);
+         }
+         catch (Exception e) {
+@@ -225,10 +234,16 @@ public class OpenPnpCaptureCamera extends ReferenceCamera implements Runnable {
+         long t1 = 0;
+         int capturedFrames = 0;
+         for (int frames = 0; frames < 480; frames++) {
+-            stream.capture();
++            synchronized (NATIVE_LOCK) {
++                stream.capture();
++            }
+             while (true) {
+                 t1 = System.currentTimeMillis();
+-                if (stream.hasNewFrame()) {
++                boolean newFrame;
++                synchronized (NATIVE_LOCK) {
++                    newFrame = stream.hasNewFrame();
++                }
++                if (newFrame) {
+                     capturedFrames++;
+                     break;
+                 }
+@@ -294,17 +309,39 @@ public class OpenPnpCaptureCamera extends ReferenceCamera implements Runnable {
+     public synchronized void close() throws IOException {
+         super.close();
+ 
+-        if (stream != null) {
++        closeStream();
++        synchronized (NATIVE_LOCK) {
+             try {
+-                stream.close();
++                capture.close();
+             }
+             catch (Exception e) {
+                 e.printStackTrace();
+             }
+-            stream = null;
++            // Devices and formats belong to the released context: start over with a fresh one,
++            // so a later open() resolves them again from uniqueId/formatId instead of crashing.
++            capture = new OpenPnpCapture();
++            device = null;
++            format = null;
+         }
++    }
+ 
+-        capture.close();
++    /**
++     * Detaches the property holders, then closes the stream, both under the native lock, so no
++     * other thread can call into a stream that is being or has been closed.
++     */
++    private void closeStream() {
++        synchronized (NATIVE_LOCK) {
++            setPropertiesStream(null);
++            if (stream != null) {
++                try {
++                    stream.close();
++                }
++                catch (Exception e) {
++                    e.printStackTrace();
++                }
++                stream = null;
++            }
++        }
+     }
+ 
+     @Override
+@@ -437,7 +474,7 @@ public class OpenPnpCaptureCamera extends ReferenceCamera implements Runnable {
+         private Boolean auto;
+ 
+         private OpenPnpCaptureCamera camera;
+-        private CaptureStream stream;
++        private volatile CaptureStream stream;
+ 
+         public CapturePropertyHolder(CaptureProperty property) {
+             this.property = property;
+@@ -458,7 +495,9 @@ public class OpenPnpCaptureCamera extends ReferenceCamera implements Runnable {
+         }
+ 
+         public void setStream(CaptureStream stream) {
+-            this.stream = stream;
++            synchronized (NATIVE_LOCK) {
++                this.stream = stream;
++            }
+             if (stream == null) {
+                 return;
+             }
+@@ -479,7 +518,10 @@ public class OpenPnpCaptureCamera extends ReferenceCamera implements Runnable {
+ 
+         public int getMin() {
+             try {
+-                PropertyLimits limits = stream.getPropertyLimits(property);
++                PropertyLimits limits;
++                synchronized (NATIVE_LOCK) {
++                    limits = stream.getPropertyLimits(property);
++                }
+                 return limits.getMin();
+             }
+             catch (Exception e) {
+@@ -489,7 +531,10 @@ public class OpenPnpCaptureCamera extends ReferenceCamera implements Runnable {
+ 
+         public int getMax() {
+             try {
+-                PropertyLimits limits = stream.getPropertyLimits(property);
++                PropertyLimits limits;
++                synchronized (NATIVE_LOCK) {
++                    limits = stream.getPropertyLimits(property);
++                }
+                 return limits.getMax();
+             }
+             catch (Exception e) {
+@@ -499,7 +544,10 @@ public class OpenPnpCaptureCamera extends ReferenceCamera implements Runnable {
+ 
+         public int getDefault() {
+             try {
+-                PropertyLimits limits = stream.getPropertyLimits(property);
++                PropertyLimits limits;
++                synchronized (NATIVE_LOCK) {
++                    limits = stream.getPropertyLimits(property);
++                }
+                 return limits.getDefault();
+             }
+             catch (Exception e) {
+@@ -510,7 +558,9 @@ public class OpenPnpCaptureCamera extends ReferenceCamera implements Runnable {
+         public boolean isAuto() {
+             try {
+                 if (this.auto == null || !this.camera.isFreezeProperties()) {
+-                    return this.auto = stream.getAutoProperty(property);
++                    synchronized (NATIVE_LOCK) {
++                        return this.auto = stream.getAutoProperty(property);
++                    }
+                 }
+                 else {
+                     return this.auto;
+@@ -523,7 +573,9 @@ public class OpenPnpCaptureCamera extends ReferenceCamera implements Runnable {
+ 
+         public void setAuto(boolean auto) {
+             try {
+-                stream.setAutoProperty(property, auto);
++                synchronized (NATIVE_LOCK) {
++                    stream.setAutoProperty(property, auto);
++                }
+                 this.auto = auto;
+                 firePropertyChange("auto", null, auto);
+             }
+@@ -533,7 +585,9 @@ public class OpenPnpCaptureCamera extends ReferenceCamera implements Runnable {
+ 
+         public void setValue(int value) {
+             try {
+-                stream.setProperty(property, value);
++                synchronized (NATIVE_LOCK) {
++                    stream.setProperty(property, value);
++                }
+                 this.value = value;
+                 firePropertyChange("value", null, value);
+             }
+@@ -544,7 +598,9 @@ public class OpenPnpCaptureCamera extends ReferenceCamera implements Runnable {
+         public int getValue() {
+             try {
+                 if (this.value == null || !this.camera.isFreezeProperties()) {
+-                    return this.value = stream.getProperty(property);
++                    synchronized (NATIVE_LOCK) {
++                        return this.value = stream.getProperty(property);
++                    }
+                 }
+                 else {
+                     return this.value;
+@@ -557,7 +613,9 @@ public class OpenPnpCaptureCamera extends ReferenceCamera implements Runnable {
+ 
+         public boolean isSupported() {
+             try {
+-                stream.getPropertyLimits(property);
++                synchronized (NATIVE_LOCK) {
++                    stream.getPropertyLimits(property);
++                }
+                 return true;
+             }
+             catch (Exception e) {
+@@ -567,7 +625,9 @@ public class OpenPnpCaptureCamera extends ReferenceCamera implements Runnable {
+ 
+         public boolean isAutoSupported() {
+             try {
+-                stream.getAutoProperty(property);
++                synchronized (NATIVE_LOCK) {
++                    stream.getAutoProperty(property);
++                }
+                 return true;
+             }
+             catch (Exception e) {
+-- 
+2.34.1
+

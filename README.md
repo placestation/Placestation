@@ -18,14 +18,16 @@ The PlaceStation product is sold commercially. The underlying design source — 
 
 For a detailed list see [CHANGES.md](./CHANGES.md). In brief:
 
-1. **Sensorless homing (no endstop PCB)** — modified `x-motor-mount` removes the endstop cavity; X/Y endstop hardware is removed entirely; Marlin firmware patched for sensorless homing
+1. **Sensorless homing (no endstop PCB)** — modified `x-motor-mount` removes the endstop cavity; X/Y endstop hardware is removed entirely; Marlin firmware homes X, Y and Z on StallGuard
 2. **MGN12 linear rails throughout** — consistent rail size simplifies sourcing and assembly
 3. **Motherboard manufactured by TIPL** — `mobo-REV05` design from Opulo, manufactured by TIPL with Opulo branding removed from silkscreen (license-compliant per CERN-OHL-W v2 §8.2)
 4. **Datum board manufactured by TIPL** — Opulo's homing/calibration fiducial board, manufactured by TIPL with Opulo branding removed from silkscreen (same license-compliant debranding as the motherboard)
 5. **Feeder PCB manufactured by TIPL** — Photon feeder board from Opulo, manufactured by TIPL with Opulo branding removed from silkscreen. This pass also inadvertently removed silkscreen artwork by Alethea "Stargirl" Flowers ([@theacodes](https://github.com/theacodes)) — see [CREDITS.md](./CREDITS.md#feeder-pcb-art-alethea-stargirl-flowers) for attribution
 6. **Dual-color printed secondary fiducial** — replaces Opulo's PCB-based fiducial with a 3D-printed dual-extrusion part (black surround, white center dot)
 7. **OpenPnP closed-loop feeder calibration plugin** — vision-based pocket calibration for Photon feeders, integrated into the `press-play-walk-away` branch of OpenPnP
-8. **Custom Marlin firmware** — sensorless homing for X/Y plus speed-increment customizations
+8. **Custom Marlin firmware** — complete sensorless homing (X, Y, Z), motion tuning, ready-to-flash binary in `firmware/marlin/bin/`
+9. **OpenPnP reliability and speed changes** — camera crash fix, self-verifying visual homing, lost-step guard, async motion config, published vision pipelines
+10. **OpenPnP MCP bridge** — lets an AI assistant read and (when armed) drive OpenPnP
 
 ## Repository structure
 
@@ -49,9 +51,10 @@ For a detailed list see [CHANGES.md](./CHANGES.md). In brief:
 │   ├── mobo-REV05-debranded/
 │   └── datum-board-debranded/
 ├── firmware/                        ← Firmware (GPLv3)
-│   └── marlin/                      ← (placeholder, sources uploaded separately)
+│   └── marlin/                      ← config, patches, ready-to-flash .bin
 ├── software/                        ← OpenPnP plugins and configs
-│   └── openpnp/                     ← see also linked fork repository
+│   └── openpnp/                     ← patches, machine config, vision pipelines, MCP bridge
+├── docs/                            ← bring-up and tuning notes
 └── reference/
     └── placestation-full-assembly/  ← Fusion exports of the whole machine (optional)
 ```

@@ -1,0 +1,46 @@
+From 00053e3308161c98d5c1c1fa0b75eb3fd54b10d5 Mon Sep 17 00:00:00 2001
+From: Vishal Tejwani <placestation@zohomail.in>
+Date: Sun, 29 Nov 2026 14:23:44 +0000
+Subject: [PATCH 13/17] tools/openpnp-mcp: call Headers methods through the
+ public class (Java 17 UnmodifiableHeaders)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_011NiShcAfGsGvUAtrDHrphv
+---
+ tools/openpnp-mcp/openpnp2-mcp/bridge.py | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/tools/openpnp-mcp/openpnp2-mcp/bridge.py b/tools/openpnp-mcp/openpnp2-mcp/bridge.py
+index 7bb85cd1..cbca9213 100644
+--- a/tools/openpnp-mcp/openpnp2-mcp/bridge.py
++++ b/tools/openpnp-mcp/openpnp2-mcp/bridge.py
+@@ -20,7 +20,7 @@ from java.util.concurrent import Executors, Callable
+ from java.io import ByteArrayOutputStream, File
+ from java.security import SecureRandom
+ from javax.imageio import ImageIO
+-from com.sun.net.httpserver import HttpServer, HttpHandler, HttpExchange
++from com.sun.net.httpserver import HttpServer, HttpHandler, HttpExchange, Headers
+ from java.io import InputStream, OutputStream
+ # Java 17: the objects behind these interfaces live in jdk.httpserver's internal package,
+ # which Jython may not call reflectively. Always call through the public types,
+@@ -263,7 +263,7 @@ class Handler(HttpHandler):
+         ctype = "application/json"
+         body = None
+         try:
+-            if HttpExchange.getRequestHeaders(ex).getFirst("X-Token") != TOKEN:
++            if Headers.getFirst(HttpExchange.getRequestHeaders(ex), "X-Token") != TOKEN:
+                 code, body = 401, json.dumps({"error": "bad token"})
+             else:
+                 uri = HttpExchange.getRequestURI(ex)
+@@ -311,7 +311,7 @@ class Handler(HttpHandler):
+         if isinstance(body, unicode) or isinstance(body, str):
+             body = JString(body).getBytes("UTF-8")
+         try:
+-            HttpExchange.getResponseHeaders(ex).set("Content-Type", ctype)
++            Headers.set(HttpExchange.getResponseHeaders(ex), "Content-Type", ctype)
+             HttpExchange.sendResponseHeaders(ex, code, len(body))
+             os_ = HttpExchange.getResponseBody(ex)
+             OutputStream.write(os_, body)
+-- 
+2.34.1
+

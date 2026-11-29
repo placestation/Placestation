@@ -1,0 +1,119 @@
+From 90bf04ec3054fa55b64ca97a46527170746c4b2a Mon Sep 17 00:00:00 2001
+From: Vishal Tejwani <placestation@zohomail.in>
+Date: Sun, 29 Nov 2026 14:28:46 +0000
+Subject: [PATCH 14/17] serial: show USB product name in the port list and
+ auto-pick the PlaceStation port
+
+macOS port names (cu.usbmodem...) contain the controller's serial number,
+so they change with every board. The port list now shows e.g.
+'PlaceStation - cu.usbmodem...', and if the saved port is missing OpenPnP
+connects to the single port whose USB product name is PlaceStation.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_011NiShcAfGsGvUAtrDHrphv
+---
+ .../driver/SerialPortCommunications.java      | 45 +++++++++++++++++++
+ ...actReferenceDriverConfigurationWizard.java | 17 +++++++
+ 2 files changed, 62 insertions(+)
+
+diff --git a/src/main/java/org/openpnp/machine/reference/driver/SerialPortCommunications.java b/src/main/java/org/openpnp/machine/reference/driver/SerialPortCommunications.java
+index bca254ae..4e1063b9 100644
+--- a/src/main/java/org/openpnp/machine/reference/driver/SerialPortCommunications.java
++++ b/src/main/java/org/openpnp/machine/reference/driver/SerialPortCommunications.java
+@@ -4,6 +4,7 @@ import java.io.IOException;
+ import java.util.ArrayList;
+ import java.util.concurrent.TimeoutException;
+ 
++import org.pmw.tinylog.Logger;
+ import org.simpleframework.xml.Attribute;
+ 
+ import com.fazecast.jSerialComm.SerialPort;
+@@ -97,6 +98,11 @@ public class SerialPortCommunications extends ReferenceDriverCommunications {
+     @Override
+     public synchronized void connect() throws Exception {
+         disconnect();
++        String resolved = resolvePortName(portName);
++        if (!resolved.equals(portName)) {
++            Logger.info("Serial port {} not found, using PlaceStation controller on {}", portName, resolved);
++            portName = resolved;
++        }
+         serialPort = SerialPort.getCommPort(portName);
+         serialPort.flushIOBuffers();
+         serialPort.openPort(0);
+@@ -127,6 +133,45 @@ public class SerialPortCommunications extends ReferenceDriverCommunications {
+      * 
+      * @return array of Strings of serial port names
+      */
++    /** Text shown after a port name in the port list, e.g. "PlaceStation", or "" if unknown. */
++    public static String getPortDescription(String systemPortName) {
++        for (SerialPort port : SerialPort.getCommPorts()) {
++            if (port.getSystemPortName().equals(systemPortName)) {
++                String d = port.getPortDescription();
++                if (d == null || d.isEmpty()) {
++                    d = port.getDescriptivePortName();
++                }
++                return d == null ? "" : d.trim();
++            }
++        }
++        return "";
++    }
++
++    /**
++     * USB serial port names on macOS (cu.usbmodem...) contain the controller's serial number, so
++     * they change when a board is replaced. If the configured port is gone, fall back to the one
++     * port whose USB product name says PlaceStation.
++     */
++    static String resolvePortName(String configured) {
++        SerialPort[] ports = SerialPort.getCommPorts();
++        for (SerialPort port : ports) {
++            if (port.getSystemPortName().equals(configured)) {
++                return configured;
++            }
++        }
++        String found = null;
++        for (SerialPort port : ports) {
++            String d = (port.getPortDescription() + " " + port.getDescriptivePortName()).toLowerCase();
++            if (d.contains("placestation")) {
++                if (found != null) {
++                    return configured; // more than one PlaceStation, do not guess
++                }
++                found = port.getSystemPortName();
++            }
++        }
++        return found != null ? found : configured;
++    }
++
+     public static String[] getPortNames() {
+         SerialPort[] ports = SerialPort.getCommPorts();
+         ArrayList<String> portNames = new ArrayList<>();
+diff --git a/src/main/java/org/openpnp/machine/reference/driver/wizards/AbstractReferenceDriverConfigurationWizard.java b/src/main/java/org/openpnp/machine/reference/driver/wizards/AbstractReferenceDriverConfigurationWizard.java
+index 4b0bdb67..eb85c56a 100644
+--- a/src/main/java/org/openpnp/machine/reference/driver/wizards/AbstractReferenceDriverConfigurationWizard.java
++++ b/src/main/java/org/openpnp/machine/reference/driver/wizards/AbstractReferenceDriverConfigurationWizard.java
+@@ -343,6 +343,23 @@ public class AbstractReferenceDriverConfigurationWizard extends AbstractConfigur
+ 
+     private void refreshPortList() {
+         if (driver != null) {
++            // Show the USB product name next to each port, e.g. "cu.usbmodem1234  -  PlaceStation".
++            final java.util.Map<String, String> descriptions = new java.util.HashMap<>();
++            for (String p : SerialPortCommunications.getPortNames()) {
++                descriptions.put(p, SerialPortCommunications.getPortDescription(p));
++            }
++            comboBoxPort.setRenderer(new javax.swing.DefaultListCellRenderer() {
++                @Override
++                public java.awt.Component getListCellRendererComponent(javax.swing.JList<?> list,
++                        Object value, int index, boolean isSelected, boolean cellHasFocus) {
++                    String text = value == null ? "" : value.toString();
++                    String d = descriptions.get(text);
++                    if (d != null && !d.isEmpty() && !d.equals(text)) {
++                        text = d + "  -  " + text;
++                    }
++                    return super.getListCellRendererComponent(list, text, index, isSelected, cellHasFocus);
++                }
++            });
+             comboBoxPort.removeAllItems();
+             boolean exists = false;
+             String[] portNames = SerialPortCommunications.getPortNames();
+-- 
+2.34.1
+

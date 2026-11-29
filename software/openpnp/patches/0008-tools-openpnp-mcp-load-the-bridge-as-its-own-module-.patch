@@ -1,0 +1,597 @@
+From 0a8631dc316d950c8cdee5a7777d0a5b2b02356e Mon Sep 17 00:00:00 2001
+From: Vishal Tejwani <placestation@zohomail.in>
+Date: Sat, 28 Nov 2026 20:36:20 +0000
+Subject: [PATCH 08/17] tools/openpnp-mcp: load the bridge as its own module so
+ later scripts cannot break it
+
+Also catch Java exceptions in the bridge so errors return a reply instead of hanging.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_011NiShcAfGsGvUAtrDHrphv
+---
+ tools/openpnp-mcp/README.md                   |   4 +-
+ tools/openpnp-mcp/openpnp2-mcp/bridge.py      | 267 +++++++++++++++++
+ .../openpnp2-scripts/Events/Startup.py        | 275 +-----------------
+ 3 files changed, 279 insertions(+), 267 deletions(-)
+ create mode 100644 tools/openpnp-mcp/openpnp2-mcp/bridge.py
+
+diff --git a/tools/openpnp-mcp/README.md b/tools/openpnp-mcp/README.md
+index 94cf4e11..408b7bb0 100644
+--- a/tools/openpnp-mcp/README.md
++++ b/tools/openpnp-mcp/README.md
+@@ -6,7 +6,7 @@ OpenPnP Java API.
+ 
+ ## Parts
+ 
+-- `openpnp2-scripts/Events/Startup.py` - runs inside OpenPnP at startup and
++- `openpnp2-mcp/bridge.py` (loaded by `openpnp2-scripts/Events/Startup.py`) - runs inside OpenPnP and
+   serves a small HTTP API on 127.0.0.1:8765 (token in `~/.openpnp2/mcp/token`).
+ - `openpnp2-scripts/MCP/Arm MCP (30 min).py`, `Disarm MCP.py` - Scripts menu
+   entries. Only a person can arm; while disarmed Claude can read but not move.
+@@ -14,7 +14,7 @@ OpenPnP Java API.
+ 
+ ## Install (Mac)
+ 
+-1. Copy `openpnp2-scripts/*` into `~/.openpnp2/scripts/` (already done on Vishal's Mac).
++1. Copy `openpnp2-scripts/*` into `~/.openpnp2/scripts/` and `openpnp2-mcp/bridge.py` into `~/.openpnp2/mcp/` (already done on Vishal's Mac).
+ 2. Add to `~/Library/Application Support/Claude/claude_desktop_config.json`:
+ 
+ ```json
+diff --git a/tools/openpnp-mcp/openpnp2-mcp/bridge.py b/tools/openpnp-mcp/openpnp2-mcp/bridge.py
+new file mode 100644
+index 00000000..4fc63086
+--- /dev/null
++++ b/tools/openpnp-mcp/openpnp2-mcp/bridge.py
+@@ -0,0 +1,267 @@
++# PlaceStation MCP bridge for OpenPnP (Jython 2.7, runs on OpenPnP startup).
++#
++# Starts a small HTTP server on 127.0.0.1 only, so the openpnp_mcp.py MCP server
++# (and through it, Claude) can read machine state, grab camera images and, when
++# ARMED from the OpenPnP Scripts menu, run code that moves the machine.
++#
++# Safety:
++#   - Listens on localhost only and needs the token in ~/.openpnp2/mcp/token.
++#   - Read-only endpoints always work.
++#   - /exec (anything that can move the machine) only works while armed.
++#     Arm/disarm: Scripts > MCP > "Arm MCP (30 min)" / "Disarm MCP".
++#     Nothing in this bridge can arm it; only a person clicking the menu can.
++
++import sys, os, json, traceback, time
++from java.lang import System, Thread, Runnable
++from java.lang import String as JString
++from java.lang import Throwable
++from java.net import InetSocketAddress
++from java.util.concurrent import Executors, Callable
++from java.io import ByteArrayOutputStream, File
++from java.security import SecureRandom
++from javax.imageio import ImageIO
++from com.sun.net.httpserver import HttpServer, HttpHandler
++from org.openpnp.model import Configuration
++from org.pmw.tinylog import Logger
++
++PORT = 8765
++ARM_PROPERTY = "placestation.mcp.armedUntil"
++SERVER_PROPERTY = "placestation.mcp.running"
++
++cfg_dir = Configuration.get().getConfigurationDirectory()
++mcp_dir = File(cfg_dir, "mcp")
++mcp_dir.mkdirs()
++token_file = File(mcp_dir, "token")
++
++def _load_or_create_token():
++    path = token_file.getAbsolutePath()
++    if token_file.exists():
++        with open(path) as f:
++            t = f.read().strip()
++            if len(t) >= 32:
++                return t
++    rnd = SecureRandom()
++    t = "".join("%02x" % (rnd.nextInt(256)) for _ in range(24))
++    with open(path, "w") as f:
++        f.write(t)
++    try:
++        os.chmod(path, 0600)
++    except Exception:
++        pass
++    return t
++
++TOKEN = _load_or_create_token()
++
++def armed_seconds_left():
++    until = System.getProperty(ARM_PROPERTY)
++    if not until:
++        return 0
++    left = (long(until) - System.currentTimeMillis()) / 1000.0
++    return max(0, left)
++
++def _loc(l):
++    if l is None:
++        return None
++    return {"x": l.getX(), "y": l.getY(), "z": l.getZ(), "rotation": l.getRotation(),
++            "units": str(l.getUnits())}
++
++def status():
++    m = Configuration.get().getMachine()
++    out = {
++        "enabled": m.isEnabled(),
++        "homed": m.isHomed(),
++        "busy": m.isBusy(),
++        "armed_seconds_left": armed_seconds_left(),
++        "heads": [],
++        "cameras": [c.getName() for c in m.getAllCameras()],
++        "drivers": [{"name": d.getName(), "class": d.getClass().getSimpleName()} for d in m.getDrivers()],
++        "motion_planner": m.getMotionPlanner().getClass().getSimpleName(),
++    }
++    for h in m.getHeads():
++        hd = {"name": h.getName(), "nozzles": [], "cameras": []}
++        for n in h.getNozzles():
++            part = n.getPart()
++            hd["nozzles"].append({
++                "name": n.getName(),
++                "location": _loc(n.getLocation()),
++                "part": part.getId() if part is not None else None,
++                "nozzle_tip": n.getNozzleTip().getName() if n.getNozzleTip() is not None else None,
++            })
++        for c in h.getCameras():
++            hd["cameras"].append({"name": c.getName(), "location": _loc(c.getLocation())})
++        out["heads"].append(hd)
++    return out
++
++def find_camera(name):
++    m = Configuration.get().getMachine()
++    for c in m.getAllCameras():
++        if c.getName() == name:
++            return c
++    raise Exception("No camera named %s" % name)
++
++def gcode(cmd, timeout_ms=10000, driver_name=None):
++    """Send raw G-code the way OpenPnP's G-code console does; returns the response lines.
++    Waits for still-stand first so it never interleaves with planned motion."""
++    from org.openpnp.spi import MotionPlanner
++    m = Configuration.get().getMachine()
++    drv = None
++    for d in m.getDrivers():
++        if driver_name is None or d.getName() == driver_name:
++            drv = d
++            break
++    m.getMotionPlanner().waitForCompletion(None, MotionPlanner.CompletionType.WaitForStillstand)
++    lines = [l.getLine() for l in drv.receiveResponses()]
++    drv.sendCommand(cmd, long(timeout_ms))
++    from org.openpnp.machine.reference.driver.GcodeDriver import CommandType
++    regex = drv.getCommand(None, CommandType.COMMAND_CONFIRM_REGEX)
++    for l in drv.receiveResponses(regex, long(timeout_ms), lambda r: r):
++        lines.append(l.getLine())
++    return lines
++
++class _Exec(Callable):
++    def __init__(self, code):
++        self.code = code
++        self.out = []
++    def call(self):
++        env = {
++            "machine": Configuration.get().getMachine(),
++            "config": Configuration.get(),
++            "result": None,
++            "log": self.out.append,
++            "gcode": gcode,
++            "find_camera": find_camera,
++        }
++        exec(self.code, env)
++        return env.get("result")
++
++def run_exec(code, in_machine_task, timeout_ms=300000):
++    task = _Exec(code)
++    if in_machine_task:
++        # busy timeout 10 s, execute timeout so a stuck task never hangs the bridge
++        res = Configuration.get().getMachine().execute(task, False, long(10000), long(timeout_ms))
++    else:
++        res = task.call()
++    try:
++        json.dumps(res)
++    except Exception:
++        res = str(res)
++    return {"result": res, "log": [str(x) for x in task.out]}
++
++
++import base64
++
++def _png_bytes(bimg):
++    bos = ByteArrayOutputStream()
++    ImageIO.write(bimg, "png", bos)
++    return bos.toByteArray()
++
++def _model_to_json(model, depth=0):
++    """Best-effort JSON view of a pipeline stage model (lists of shapes, results, numbers)."""
++    if model is None or isinstance(model, (bool, int, long, float, str, unicode)):
++        return model
++    if depth > 3:
++        return str(model)
++    try:
++        from java.util import List as JList, Map as JMap
++        if isinstance(model, JList) or isinstance(model, list):
++            items = list(model)
++            return {"count": len(items), "items": [_model_to_json(x, depth + 1) for x in items[:50]]}
++        if isinstance(model, JMap):
++            return dict((str(k), _model_to_json(model.get(k), depth + 1)) for k in list(model.keySet())[:50])
++    except Exception:
++        pass
++    return str(model)
++
++def run_pipeline(req):
++    from org.openpnp.vision.pipeline import CvPipeline
++    from org.openpnp.util import OpenCvUtils
++    cam = find_camera(req.get("camera", "Top"))
++    want_images = set(req.get("images", []))  # stage names to return images for; "*" = all
++    pipeline = CvPipeline(req["pipeline_xml"])
++    try:
++        pipeline.setProperty("camera", cam)
++        t0 = System.nanoTime()
++        pipeline.process()
++        total_ms = (System.nanoTime() - t0) / 1e6
++        stages = []
++        for st in pipeline.getStages():
++            r = pipeline.getResult(st)
++            entry = {"name": st.getName(), "class": st.getClass().getSimpleName(), "enabled": st.isEnabled()}
++            if r is not None:
++                try:
++                    entry["ms"] = r.processingTimeNs / 1e6
++                except Exception:
++                    pass
++                entry["model"] = _model_to_json(r.model)
++                if r.image is not None and ("*" in want_images or st.getName() in want_images):
++                    entry["image_png_b64"] = base64.b64encode(str(bytearray(_png_bytes(OpenCvUtils.toBufferedImage(r.image)))))
++            stages.append(entry)
++        return {"total_ms": total_ms, "stages": stages}
++    finally:
++        pipeline.close()
++
++class Handler(HttpHandler):
++    def handle(self, ex):
++        code = 200
++        ctype = "application/json"
++        body = None
++        try:
++            if ex.getRequestHeaders().getFirst("X-Token") != TOKEN:
++                code, body = 401, json.dumps({"error": "bad token"})
++            else:
++                path = ex.getRequestURI().getPath()
++                query = ex.getRequestURI().getQuery() or ""
++                params = dict(p.split("=", 1) for p in query.split("&") if "=" in p)
++                raw = ex.getRequestBody().readAllBytes() if ex.getRequestMethod() == "POST" else None
++                req = json.loads(unicode(JString(raw, "UTF-8"))) if raw else {}
++                if path == "/status":
++                    body = json.dumps(status())
++                elif path == "/camera":
++                    cam = find_camera(params.get("name", "Top"))
++                    img = cam.settleAndCapture() if params.get("settle", "0") == "1" else cam.capture()
++                    bos = ByteArrayOutputStream()
++                    ImageIO.write(img, "png", bos)
++                    ctype, body = "image/png", bos.toByteArray()
++                elif path == "/exec":
++                    if armed_seconds_left() <= 0:
++                        code, body = 403, json.dumps({"error": "not armed: in OpenPnP use Scripts > MCP > Arm MCP (30 min)"})
++                    else:
++                        body = json.dumps(run_exec(req.get("code", ""), req.get("machine_task", True), req.get("timeout_ms", 300000)))
++                elif path == "/pipeline":
++                    # Runs a vision pipeline on the current camera image. Captures only, no motion.
++                    body = json.dumps(run_pipeline(req))
++                elif path == "/save":
++                    # Flushes the in-memory configuration to the XML files so they can be read.
++                    Configuration.get().save()
++                    body = json.dumps({"saved": True})
++                elif path == "/ping":
++                    body = json.dumps({"ok": True, "armed_seconds_left": armed_seconds_left()})
++                else:
++                    code, body = 404, json.dumps({"error": "unknown path " + path})
++        except (Exception, Throwable) as e:
++            # Java exceptions are not Python Exceptions in Jython, so catch both,
++            # otherwise the request would hang without a reply.
++            code = 500
++            body = json.dumps({"error": "%s: %s" % (type(e).__name__, e), "trace": traceback.format_exc()[-3000:]})
++        if isinstance(body, unicode) or isinstance(body, str):
++            body = JString(body).getBytes("UTF-8")
++        try:
++            ex.getResponseHeaders().set("Content-Type", ctype)
++            ex.sendResponseHeaders(code, len(body))
++            os_ = ex.getResponseBody()
++            os_.write(body)
++            os_.close()
++        finally:
++            ex.close()
++
++if System.getProperty(SERVER_PROPERTY) is None:
++    try:
++        server = HttpServer.create(InetSocketAddress("127.0.0.1", PORT), 0)
++        server.createContext("/", Handler())
++        server.setExecutor(Executors.newCachedThreadPool())
++        server.start()
++        System.setProperty(SERVER_PROPERTY, "1")
++        System.clearProperty(ARM_PROPERTY)
++        Logger.info("PlaceStation MCP bridge listening on 127.0.0.1:%d" % PORT)
++    except Exception as e:
++        Logger.error("PlaceStation MCP bridge failed to start: " + str(e))
+diff --git a/tools/openpnp-mcp/openpnp2-scripts/Events/Startup.py b/tools/openpnp-mcp/openpnp2-scripts/Events/Startup.py
+index 4fc63086..dfc9188d 100644
+--- a/tools/openpnp-mcp/openpnp2-scripts/Events/Startup.py
++++ b/tools/openpnp-mcp/openpnp2-scripts/Events/Startup.py
+@@ -1,267 +1,12 @@
+-# PlaceStation MCP bridge for OpenPnP (Jython 2.7, runs on OpenPnP startup).
+-#
+-# Starts a small HTTP server on 127.0.0.1 only, so the openpnp_mcp.py MCP server
+-# (and through it, Claude) can read machine state, grab camera images and, when
+-# ARMED from the OpenPnP Scripts menu, run code that moves the machine.
+-#
+-# Safety:
+-#   - Listens on localhost only and needs the token in ~/.openpnp2/mcp/token.
+-#   - Read-only endpoints always work.
+-#   - /exec (anything that can move the machine) only works while armed.
+-#     Arm/disarm: Scripts > MCP > "Arm MCP (30 min)" / "Disarm MCP".
+-#     Nothing in this bridge can arm it; only a person clicking the menu can.
+-
+-import sys, os, json, traceback, time
+-from java.lang import System, Thread, Runnable
+-from java.lang import String as JString
+-from java.lang import Throwable
+-from java.net import InetSocketAddress
+-from java.util.concurrent import Executors, Callable
+-from java.io import ByteArrayOutputStream, File
+-from java.security import SecureRandom
+-from javax.imageio import ImageIO
+-from com.sun.net.httpserver import HttpServer, HttpHandler
++# Loads the PlaceStation MCP bridge (~/.openpnp2/mcp/bridge.py) into its own Python
++# module, so its functions keep working when OpenPnP later runs other scripts on the
++# same script engine with fresh bindings.
++import imp, sys
++from java.io import File
+ from org.openpnp.model import Configuration
+-from org.pmw.tinylog import Logger
+-
+-PORT = 8765
+-ARM_PROPERTY = "placestation.mcp.armedUntil"
+-SERVER_PROPERTY = "placestation.mcp.running"
+-
+-cfg_dir = Configuration.get().getConfigurationDirectory()
+-mcp_dir = File(cfg_dir, "mcp")
+-mcp_dir.mkdirs()
+-token_file = File(mcp_dir, "token")
+-
+-def _load_or_create_token():
+-    path = token_file.getAbsolutePath()
+-    if token_file.exists():
+-        with open(path) as f:
+-            t = f.read().strip()
+-            if len(t) >= 32:
+-                return t
+-    rnd = SecureRandom()
+-    t = "".join("%02x" % (rnd.nextInt(256)) for _ in range(24))
+-    with open(path, "w") as f:
+-        f.write(t)
+-    try:
+-        os.chmod(path, 0600)
+-    except Exception:
+-        pass
+-    return t
+-
+-TOKEN = _load_or_create_token()
+-
+-def armed_seconds_left():
+-    until = System.getProperty(ARM_PROPERTY)
+-    if not until:
+-        return 0
+-    left = (long(until) - System.currentTimeMillis()) / 1000.0
+-    return max(0, left)
+-
+-def _loc(l):
+-    if l is None:
+-        return None
+-    return {"x": l.getX(), "y": l.getY(), "z": l.getZ(), "rotation": l.getRotation(),
+-            "units": str(l.getUnits())}
+-
+-def status():
+-    m = Configuration.get().getMachine()
+-    out = {
+-        "enabled": m.isEnabled(),
+-        "homed": m.isHomed(),
+-        "busy": m.isBusy(),
+-        "armed_seconds_left": armed_seconds_left(),
+-        "heads": [],
+-        "cameras": [c.getName() for c in m.getAllCameras()],
+-        "drivers": [{"name": d.getName(), "class": d.getClass().getSimpleName()} for d in m.getDrivers()],
+-        "motion_planner": m.getMotionPlanner().getClass().getSimpleName(),
+-    }
+-    for h in m.getHeads():
+-        hd = {"name": h.getName(), "nozzles": [], "cameras": []}
+-        for n in h.getNozzles():
+-            part = n.getPart()
+-            hd["nozzles"].append({
+-                "name": n.getName(),
+-                "location": _loc(n.getLocation()),
+-                "part": part.getId() if part is not None else None,
+-                "nozzle_tip": n.getNozzleTip().getName() if n.getNozzleTip() is not None else None,
+-            })
+-        for c in h.getCameras():
+-            hd["cameras"].append({"name": c.getName(), "location": _loc(c.getLocation())})
+-        out["heads"].append(hd)
+-    return out
+-
+-def find_camera(name):
+-    m = Configuration.get().getMachine()
+-    for c in m.getAllCameras():
+-        if c.getName() == name:
+-            return c
+-    raise Exception("No camera named %s" % name)
+-
+-def gcode(cmd, timeout_ms=10000, driver_name=None):
+-    """Send raw G-code the way OpenPnP's G-code console does; returns the response lines.
+-    Waits for still-stand first so it never interleaves with planned motion."""
+-    from org.openpnp.spi import MotionPlanner
+-    m = Configuration.get().getMachine()
+-    drv = None
+-    for d in m.getDrivers():
+-        if driver_name is None or d.getName() == driver_name:
+-            drv = d
+-            break
+-    m.getMotionPlanner().waitForCompletion(None, MotionPlanner.CompletionType.WaitForStillstand)
+-    lines = [l.getLine() for l in drv.receiveResponses()]
+-    drv.sendCommand(cmd, long(timeout_ms))
+-    from org.openpnp.machine.reference.driver.GcodeDriver import CommandType
+-    regex = drv.getCommand(None, CommandType.COMMAND_CONFIRM_REGEX)
+-    for l in drv.receiveResponses(regex, long(timeout_ms), lambda r: r):
+-        lines.append(l.getLine())
+-    return lines
+-
+-class _Exec(Callable):
+-    def __init__(self, code):
+-        self.code = code
+-        self.out = []
+-    def call(self):
+-        env = {
+-            "machine": Configuration.get().getMachine(),
+-            "config": Configuration.get(),
+-            "result": None,
+-            "log": self.out.append,
+-            "gcode": gcode,
+-            "find_camera": find_camera,
+-        }
+-        exec(self.code, env)
+-        return env.get("result")
+-
+-def run_exec(code, in_machine_task, timeout_ms=300000):
+-    task = _Exec(code)
+-    if in_machine_task:
+-        # busy timeout 10 s, execute timeout so a stuck task never hangs the bridge
+-        res = Configuration.get().getMachine().execute(task, False, long(10000), long(timeout_ms))
+-    else:
+-        res = task.call()
+-    try:
+-        json.dumps(res)
+-    except Exception:
+-        res = str(res)
+-    return {"result": res, "log": [str(x) for x in task.out]}
+-
+-
+-import base64
+-
+-def _png_bytes(bimg):
+-    bos = ByteArrayOutputStream()
+-    ImageIO.write(bimg, "png", bos)
+-    return bos.toByteArray()
+-
+-def _model_to_json(model, depth=0):
+-    """Best-effort JSON view of a pipeline stage model (lists of shapes, results, numbers)."""
+-    if model is None or isinstance(model, (bool, int, long, float, str, unicode)):
+-        return model
+-    if depth > 3:
+-        return str(model)
+-    try:
+-        from java.util import List as JList, Map as JMap
+-        if isinstance(model, JList) or isinstance(model, list):
+-            items = list(model)
+-            return {"count": len(items), "items": [_model_to_json(x, depth + 1) for x in items[:50]]}
+-        if isinstance(model, JMap):
+-            return dict((str(k), _model_to_json(model.get(k), depth + 1)) for k in list(model.keySet())[:50])
+-    except Exception:
+-        pass
+-    return str(model)
+-
+-def run_pipeline(req):
+-    from org.openpnp.vision.pipeline import CvPipeline
+-    from org.openpnp.util import OpenCvUtils
+-    cam = find_camera(req.get("camera", "Top"))
+-    want_images = set(req.get("images", []))  # stage names to return images for; "*" = all
+-    pipeline = CvPipeline(req["pipeline_xml"])
+-    try:
+-        pipeline.setProperty("camera", cam)
+-        t0 = System.nanoTime()
+-        pipeline.process()
+-        total_ms = (System.nanoTime() - t0) / 1e6
+-        stages = []
+-        for st in pipeline.getStages():
+-            r = pipeline.getResult(st)
+-            entry = {"name": st.getName(), "class": st.getClass().getSimpleName(), "enabled": st.isEnabled()}
+-            if r is not None:
+-                try:
+-                    entry["ms"] = r.processingTimeNs / 1e6
+-                except Exception:
+-                    pass
+-                entry["model"] = _model_to_json(r.model)
+-                if r.image is not None and ("*" in want_images or st.getName() in want_images):
+-                    entry["image_png_b64"] = base64.b64encode(str(bytearray(_png_bytes(OpenCvUtils.toBufferedImage(r.image)))))
+-            stages.append(entry)
+-        return {"total_ms": total_ms, "stages": stages}
+-    finally:
+-        pipeline.close()
+-
+-class Handler(HttpHandler):
+-    def handle(self, ex):
+-        code = 200
+-        ctype = "application/json"
+-        body = None
+-        try:
+-            if ex.getRequestHeaders().getFirst("X-Token") != TOKEN:
+-                code, body = 401, json.dumps({"error": "bad token"})
+-            else:
+-                path = ex.getRequestURI().getPath()
+-                query = ex.getRequestURI().getQuery() or ""
+-                params = dict(p.split("=", 1) for p in query.split("&") if "=" in p)
+-                raw = ex.getRequestBody().readAllBytes() if ex.getRequestMethod() == "POST" else None
+-                req = json.loads(unicode(JString(raw, "UTF-8"))) if raw else {}
+-                if path == "/status":
+-                    body = json.dumps(status())
+-                elif path == "/camera":
+-                    cam = find_camera(params.get("name", "Top"))
+-                    img = cam.settleAndCapture() if params.get("settle", "0") == "1" else cam.capture()
+-                    bos = ByteArrayOutputStream()
+-                    ImageIO.write(img, "png", bos)
+-                    ctype, body = "image/png", bos.toByteArray()
+-                elif path == "/exec":
+-                    if armed_seconds_left() <= 0:
+-                        code, body = 403, json.dumps({"error": "not armed: in OpenPnP use Scripts > MCP > Arm MCP (30 min)"})
+-                    else:
+-                        body = json.dumps(run_exec(req.get("code", ""), req.get("machine_task", True), req.get("timeout_ms", 300000)))
+-                elif path == "/pipeline":
+-                    # Runs a vision pipeline on the current camera image. Captures only, no motion.
+-                    body = json.dumps(run_pipeline(req))
+-                elif path == "/save":
+-                    # Flushes the in-memory configuration to the XML files so they can be read.
+-                    Configuration.get().save()
+-                    body = json.dumps({"saved": True})
+-                elif path == "/ping":
+-                    body = json.dumps({"ok": True, "armed_seconds_left": armed_seconds_left()})
+-                else:
+-                    code, body = 404, json.dumps({"error": "unknown path " + path})
+-        except (Exception, Throwable) as e:
+-            # Java exceptions are not Python Exceptions in Jython, so catch both,
+-            # otherwise the request would hang without a reply.
+-            code = 500
+-            body = json.dumps({"error": "%s: %s" % (type(e).__name__, e), "trace": traceback.format_exc()[-3000:]})
+-        if isinstance(body, unicode) or isinstance(body, str):
+-            body = JString(body).getBytes("UTF-8")
+-        try:
+-            ex.getResponseHeaders().set("Content-Type", ctype)
+-            ex.sendResponseHeaders(code, len(body))
+-            os_ = ex.getResponseBody()
+-            os_.write(body)
+-            os_.close()
+-        finally:
+-            ex.close()
+ 
+-if System.getProperty(SERVER_PROPERTY) is None:
+-    try:
+-        server = HttpServer.create(InetSocketAddress("127.0.0.1", PORT), 0)
+-        server.createContext("/", Handler())
+-        server.setExecutor(Executors.newCachedThreadPool())
+-        server.start()
+-        System.setProperty(SERVER_PROPERTY, "1")
+-        System.clearProperty(ARM_PROPERTY)
+-        Logger.info("PlaceStation MCP bridge listening on 127.0.0.1:%d" % PORT)
+-    except Exception as e:
+-        Logger.error("PlaceStation MCP bridge failed to start: " + str(e))
++_p = File(Configuration.get().getConfigurationDirectory(), "mcp/bridge.py").getAbsolutePath()
++_mod = imp.new_module("placestation_mcp_bridge")
++_mod.__file__ = _p
++sys.modules["placestation_mcp_bridge"] = _mod
++exec(compile(open(_p).read(), _p, "exec"), _mod.__dict__)
+-- 
+2.34.1
+

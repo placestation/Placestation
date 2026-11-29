@@ -1,0 +1,8 @@
+<cv-pipeline>
+  <stages>
+    <cv-stage class="org.openpnp.vision.pipeline.stages.ImageCapture" name="image" enabled="true" default-light="true" settle-option="Settle" count="1" />
+    <cv-stage class="org.openpnp.vision.pipeline.stages.MaskCircle" name="mask" enabled="true" diameter="200" property-name="MaskCircle" />
+    <cv-stage class="org.openpnp.vision.pipeline.stages.DetectCircularSymmetry" name="cir" enabled="true" min-diameter="39" max-diameter="53" max-distance="60" search-width="0" search-height="0" max-target-count="1" min-symmetry="1.2" corr-symmetry="0.0" outer-margin="0.2" inner-margin="0.4" sub-sampling="8" super-sampling="2" symmetry-score="OverallVarianceVsRingVarianceSum" property-name="" diagnostics="true" heat-map="false" />
+    <cv-stage class="org.openpnp.vision.pipeline.stages.ConvertModelToKeyPoints" name="results" enabled="true" model-stage-name="cir" />
+  </stages>
+</cv-pipeline>

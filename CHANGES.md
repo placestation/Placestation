@@ -112,17 +112,42 @@ For full source, integration instructions, and the OpenPnP fork base, see the co
 ## 8. Custom Marlin firmware
 
 **Type:** Firmware modification
-**Files:** `firmware/marlin/` (sources uploaded separately)
+**Files:** `firmware/marlin/` (full configuration, pin map, board definition, patch series and a ready-to-flash binary)
 **License:** GPLv3 (inherited from Marlin)
 **Upstream:** [sphawes/Marlin](https://github.com/sphawes/Marlin), `rev05` branch
 
 PlaceStation's Marlin firmware is forked from Opulo's `sphawes/Marlin` fork, `rev05` branch (the official LumenPnP firmware). PlaceStation modifications:
 
-- **Sensorless homing on X and Y** (StallGuard-based, no endstop hardware needed)
-- **Speed increment refinements** for smoother motion at higher feed rates
-- Endstop pin definitions disabled in `Configuration.h`
+- **Complete sensorless homing:** X, Y/Y2 and Z all home on TMC2209 StallGuard, with no endstop switches. Homing currents are halved, so a late stall is a soft bump.
+- **Z homes to MAX** (N1 up against the stop, then level at Z 31.5). Measured repeatable to one microstep (0.025 mm) over 9 homes.
+- 16 microsteps on X/Y, hybrid stealthChop/spreadCycle above 50 mm/s.
+- Deeper planner and serial buffers for OpenPnP's asynchronous driver.
+- Input shaping compiled in (10 Hz and up, off by default); X/Y max feedrate 500 mm/s.
+- USB device name **PlaceStation** / manufacturer **TIPL**.
 
-Sources will be uploaded to `firmware/marlin/` shortly. Until then, the unmodified upstream `rev05` branch can be used as a baseline.
+See [`firmware/marlin/README.md`](./firmware/marlin/README.md).
+
+## 9. OpenPnP reliability and speed changes
+
+**Type:** Software modification (OpenPnP source patches and configuration)
+**Files:** `software/openpnp/patches/`, `software/openpnp/machine-config/`
+**License:** GPLv3 (patches), MIT (configuration)
+
+- **Feed After Pick** for Photon feeders, reworked on top of the PPWA pick-offset correction.
+- **Camera crash fix:** reopening or closing a camera no longer crashes OpenPnP in `libopenpnp-capture`.
+- **Self-verifying visual homing**, nozzle tip calibration retry during homing, **lost-step guard** during jobs.
+- **Fast failure and reconnect** when the controller's serial link drops, instead of a 30–60 s freeze.
+- **Configuration:** async driver plus advanced motion planner, 500 mm/s and 5000 mm/s² on X/Y, adaptive camera settle, nozzle tip recalibration on every home, and all vision pipelines published as separate files.
+
+Measurements and the calibration procedure: [`docs/2026-11-30-bringup-reliability-and-speed.md`](./docs/2026-11-30-bringup-reliability-and-speed.md).
+
+## 10. OpenPnP MCP bridge
+
+**Type:** Software addition
+**Files:** `software/openpnp/mcp/`
+**License:** GPLv3
+
+A small HTTP bridge running inside OpenPnP (localhost only, token-protected), plus an MCP server, so an AI assistant can read machine state, grab camera frames, run vision pipelines, edit configuration and, only while a person has armed it from the Scripts menu, move the machine.
 
 ---
 
@@ -151,6 +176,6 @@ For clarity, the following parts of LumenPnP are used **unchanged** in PlaceStat
 | Feeder PCB | Opulo (board), Stargirl Flowers (silkscreen art) | **Modified** (silkscreen debranded — see CREDITS.md) |
 | Secondary fiducial | Opulo | **Replaced** (dual-color print instead of PCB) |
 | Nozzle holder | Richard Klingler → PapaJ | Used as-is (community design, not Opulo's) |
-| Marlin firmware | Marlin team → Opulo (sphawes) | **Modified** (sensorless homing + speed tweaks) |
-| OpenPnP | OpenPnP project → Jorropo (press-play-walk-away) | **Extended** (closed-loop feeder calibration) |
+| Marlin firmware | Marlin team → Opulo (sphawes) | **Modified** (complete sensorless homing incl. Z, motion tuning) |
+| OpenPnP | OpenPnP project → Jorropo (press-play-walk-away) | **Extended** (closed-loop feeder calibration, Feed After Pick, reliability fixes, MCP bridge) |
 | Photon firmware | Photon project | Used as-is (calibrated via TIPL's web tool) |

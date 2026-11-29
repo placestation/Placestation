@@ -1,0 +1,123 @@
+From d6449e645036eeb93ba95b921951eb7792b36059 Mon Sep 17 00:00:00 2001
+From: Vishal Tejwani <placestation@zohomail.in>
+Date: Sat, 28 Nov 2026 19:51:15 +0000
+Subject: [PATCH 05/17] photonfeeder: tests for Feed After Pick
+
+Covers: off by default, pre-feed then status-only feed, take-back-part
+blocked while pre-fed, SkipNext consumed together with the pre-feed, and
+manual tape changes clearing the pre-feed.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_011NiShcAfGsGvUAtrDHrphv
+---
+ .../machine/photon/PhotonFeederTest.java      | 87 +++++++++++++++++++
+ 1 file changed, 87 insertions(+)
+
+diff --git a/src/test/java/org/openpnp/machine/photon/PhotonFeederTest.java b/src/test/java/org/openpnp/machine/photon/PhotonFeederTest.java
+index e69d9909..02d445dc 100644
+--- a/src/test/java/org/openpnp/machine/photon/PhotonFeederTest.java
++++ b/src/test/java/org/openpnp/machine/photon/PhotonFeederTest.java
+@@ -16,6 +16,7 @@ import org.openpnp.machine.photon.sheets.GlobalConfigPropertySheet;
+ import org.openpnp.gui.support.PickOffsetCorrectionPropertySheet;
+ import org.openpnp.machine.reference.ReferenceActuator;
+ import org.openpnp.model.*;
++import org.openpnp.machine.reference.ReferenceFeeder;
+ import org.openpnp.spi.Actuator;
+ import org.openpnp.spi.Machine;
+ import org.openpnp.spi.Nozzle;
+@@ -617,6 +618,92 @@ public class PhotonFeederTest {
+         bus.verifyInMockedOrder();
+     }
+ 
++    private void setUpEnabledFeederForFeedAfterPick() {
++        feeder.setEnabled(true);
++        feeder.setHardwareId(hardwareId);
++        feeder.setPart(new Part("test-part"));
++        feeder.setPartPitch(2);
++        feeder.setOffset(feederOffset);
++        feeder.setSlotAddress(feederAddress);
++        feeder.setMoveWhileFeeding(false);
++        setSlotLocation(feederAddress, baseLocation);
++    }
++
++    @Test
++    public void feedAfterPickIsOffByDefault() throws Exception {
++        setUpEnabledFeederForFeedAfterPick();
++
++        feeder.postPick(mockedNozzle);
++
++        assertFalse(feeder.isPrefed());
++        bus.verifyInMockedOrder();
++    }
++
++    @Test
++    public void feedAfterPickAdvancesTapeAfterPickAndNextFeedOnlyChecksStatus() throws Exception {
++        setUpEnabledFeederForFeedAfterPick();
++        feeder.setFeedAfterPick(true);
++        feeder.setVerifyPickBeforeFeed(false);
++
++        bus.when(new InitializeFeeder(feederAddress, hardwareId))
++                .reply(responses.initializeFeeder.ok(feederAddress, hardwareId));
++        bus.when(new MoveFeedForward(feederAddress, 20))
++                .reply(responses.moveFeedForward.ok(feederAddress, 0));
++        bus.when(new MoveFeedStatus(feederAddress))
++                .reply(responses.moveFeedStatus.ok(feederAddress));
++
++        feeder.postPick(mockedNozzle);
++        assertTrue(feeder.isPrefed());
++        // The pocket at the pick location already holds the next part.
++        assertFalse(feeder.canTakeBackPart());
++
++        feeder.feed(mockedNozzle);
++        assertFalse(feeder.isPrefed());
++        assertTrue(feeder.canTakeBackPart());
++
++        bus.verifyInMockedOrder();
++    }
++
++    @Test
++    public void feedAfterPickConsumesSkipNextTogetherWithThePreFeed() throws Exception {
++        setUpEnabledFeederForFeedAfterPick();
++        feeder.setFeedAfterPick(true);
++        feeder.setVerifyPickBeforeFeed(false);
++
++        bus.when(new InitializeFeeder(feederAddress, hardwareId))
++                .reply(responses.initializeFeeder.ok(feederAddress, hardwareId));
++        bus.when(new MoveFeedForward(feederAddress, 20))
++                .reply(responses.moveFeedForward.ok(feederAddress, 0));
++        bus.when(new MoveFeedStatus(feederAddress))
++                .reply(responses.moveFeedStatus.ok(feederAddress));
++
++        feeder.postPick(mockedNozzle);
++        feeder.setFeedOptions(ReferenceFeeder.FeedOptions.SkipNext);
++        feeder.feed(mockedNozzle);
++
++        assertFalse(feeder.isPrefed());
++        assertEquals(ReferenceFeeder.FeedOptions.Normal, feeder.getFeedOptions());
++        bus.verifyInMockedOrder();
++    }
++
++    @Test
++    public void manualTapeMoveClearsPreFeed() throws Exception {
++        setUpEnabledFeederForFeedAfterPick();
++        feeder.setFeedAfterPick(true);
++        feeder.setVerifyPickBeforeFeed(false);
++
++        bus.when(new InitializeFeeder(feederAddress, hardwareId))
++                .reply(responses.initializeFeeder.ok(feederAddress, hardwareId));
++        bus.when(new MoveFeedForward(feederAddress, 20))
++                .reply(responses.moveFeedForward.ok(feederAddress, 0));
++
++        feeder.postPick(mockedNozzle);
++        assertTrue(feeder.isPrefed());
++
++        feeder.setPartPitch(4);
++        assertFalse(feeder.isPrefed());
++    }
++
+     @Test
+     public void feedInitializesIfUninitializedErrorIsReturned() throws Exception {
+         feeder.setHardwareId(hardwareId);
+-- 
+2.34.1
+

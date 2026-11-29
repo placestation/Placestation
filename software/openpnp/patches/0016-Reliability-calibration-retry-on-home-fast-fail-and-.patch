@@ -1,0 +1,247 @@
+From b579bf9784bc2854304f6b58a8ea4250577cf94f Mon Sep 17 00:00:00 2001
+From: Vishal Tejwani <placestation@zohomail.in>
+Date: Sun, 29 Nov 2026 22:10:53 +0000
+Subject: [PATCH 16/17] Reliability: calibration retry on home, fast-fail and
+ reconnect on serial loss, lost-step guard
+
+- ReferenceNozzle.home(): retry a failed nozzle tip calibration once before
+  failing the whole homing (single misdetects were aborting homes).
+- GcodeDriver/GcodeAsyncDriver: when the serial reader dies, waiters notice
+  within 250 ms instead of sitting out a 30-60 s timeout (UI freeze), and
+  re-enabling the machine drops the dead link and reconnects (with
+  connection-keep-alive it previously stayed 'connected' to a dead port).
+- ReferencePnpJobProcessor: optional lost-step guard. Every
+  lostStepCheckCycles pick/place cycles it looks at the homing fiducial and
+  pauses the job if it is more than lostStepCheckThresholdMm off.
+  Off by default (0 cycles).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_011NiShcAfGsGvUAtrDHrphv
+---
+ .../machine/reference/ReferenceNozzle.java    | 11 ++-
+ .../reference/ReferencePnpJobProcessor.java   | 79 +++++++++++++++++++
+ .../reference/driver/GcodeAsyncDriver.java    |  7 +-
+ .../machine/reference/driver/GcodeDriver.java | 40 ++++++++--
+ 4 files changed, 130 insertions(+), 7 deletions(-)
+
+diff --git a/src/main/java/org/openpnp/machine/reference/ReferenceNozzle.java b/src/main/java/org/openpnp/machine/reference/ReferenceNozzle.java
+index 2ccaffd3..2da66253 100644
+--- a/src/main/java/org/openpnp/machine/reference/ReferenceNozzle.java
++++ b/src/main/java/org/openpnp/machine/reference/ReferenceNozzle.java
+@@ -576,7 +576,16 @@ public class ReferenceNozzle extends AbstractNozzle implements HeadMountable {
+                         // The currently mounted nozzle tip.
+                         try {
+                             Logger.debug("{}.home() nozzle tip {} calibration neeeded", getName(), calibrationNozzleTip.getName());
+-                            calibrationNozzleTip.getCalibration().calibrate(this, true, false);
++                            try {
++                                calibrationNozzleTip.getCalibration().calibrate(this, true, false);
++                            }
++                            catch (Exception firstFailure) {
++                                // PlaceStation: a single misdetect (dust, a reflection, a hand in view) should not
++                                // fail the whole homing. Retry once; only a repeated failure is treated as real.
++                                Logger.warn("{}.home() nozzle tip {} calibration failed ({}), retrying once.",
++                                        getName(), calibrationNozzleTip.getName(), firstFailure.getMessage());
++                                calibrationNozzleTip.getCalibration().calibrate(this, true, false);
++                            }
+                         }
+                         catch (Exception e) {
+                             if (calibrationNozzleTip.getCalibration().isFailHoming()) {
+diff --git a/src/main/java/org/openpnp/machine/reference/ReferencePnpJobProcessor.java b/src/main/java/org/openpnp/machine/reference/ReferencePnpJobProcessor.java
+index 4daac156..60d06e33 100644
+--- a/src/main/java/org/openpnp/machine/reference/ReferencePnpJobProcessor.java
++++ b/src/main/java/org/openpnp/machine/reference/ReferencePnpJobProcessor.java
+@@ -149,6 +149,21 @@ public class ReferencePnpJobProcessor extends AbstractPnpJobProcessor {
+     @Attribute(required = false)
+     boolean preRotateAllNozzles = true;
+ 
++    /**
++     * PlaceStation lost-step guard: every this many pick/place cycles, look at the homing fiducial
++     * (without resetting anything) and pause the job if the machine has drifted. 0 disables the check.
++     */
++    @Attribute(required = false)
++    protected int lostStepCheckCycles = 0;
++
++    /**
++     * Allowed homing fiducial deviation in mm before the lost-step guard pauses the job.
++     */
++    @Attribute(required = false)
++    protected double lostStepCheckThresholdMm = 0.25;
++
++    protected int cyclesSinceLostStepCheck = 0;
++
+     @Element(required = false)
+     public PnpJobPlanner planner = new SimplePnpJobPlanner();
+ 
+@@ -1920,10 +1935,74 @@ public class ReferencePnpJobProcessor extends AbstractPnpJobProcessor {
+     protected class FinishCycle implements Step {
+         public Step step() throws JobProcessorException {
+             discardAll(head);
++            if (lostStepCheckCycles > 0 && ++cyclesSinceLostStepCheck >= lostStepCheckCycles) {
++                cyclesSinceLostStepCheck = 0;
++                checkForLostSteps();
++            }
+             return new Plan();
+         }
+     }
+ 
++    /**
++     * Looks at the homing fiducial and throws, pausing the job, if it is further off than
++     * lostStepCheckThresholdMm. A skipped step on a sensorless machine otherwise silently shifts every
++     * following placement.
++     */
++    protected void checkForLostSteps() throws JobProcessorException {
++        if (!(head instanceof ReferenceHead)) {
++            return;
++        }
++        ReferenceHead referenceHead = (ReferenceHead) head;
++        if (referenceHead.getVisualHomingMethod() == ReferenceHead.VisualHomingMethod.None) {
++            return;
++        }
++        Part homePart = Configuration.get().getPart("FIDUCIAL-HOME");
++        if (homePart == null) {
++            return;
++        }
++        Location expected = referenceHead.getHomingFiducialLocation();
++        fireTextStatus("Checking for lost steps.");
++        Location found;
++        try {
++            found = Configuration.get().getMachine().getFiducialLocator()
++                    .getHomeFiducialLocation(expected, homePart);
++        }
++        catch (Exception e) {
++            throw new JobProcessorException(referenceHead,
++                    "Lost-step check could not find the homing fiducial ("+e.getMessage()
++                    +"). The machine may have lost steps: re-home, then continue the job.");
++        }
++        if (found == null) {
++            throw new JobProcessorException(referenceHead,
++                    "Lost-step check could not find the homing fiducial. "
++                    +"The machine may have lost steps: re-home, then continue the job.");
++        }
++        double deviation = found.convertToUnits(LengthUnit.Millimeters)
++                .getLinearDistanceTo(expected.convertToUnits(LengthUnit.Millimeters));
++        if (deviation > lostStepCheckThresholdMm) {
++            throw new JobProcessorException(referenceHead, String.format(
++                    "Lost steps detected: the homing fiducial is %.2f mm off (limit %.2f mm). "
++                    +"Re-home the machine, then continue the job.", deviation, lostStepCheckThresholdMm));
++        }
++        Logger.info("Lost-step check OK, homing fiducial {} mm off.", String.format("%.3f", deviation));
++    }
++
++    public int getLostStepCheckCycles() {
++        return lostStepCheckCycles;
++    }
++
++    public void setLostStepCheckCycles(int lostStepCheckCycles) {
++        this.lostStepCheckCycles = lostStepCheckCycles;
++    }
++
++    public double getLostStepCheckThresholdMm() {
++        return lostStepCheckThresholdMm;
++    }
++
++    public void setLostStepCheckThresholdMm(double lostStepCheckThresholdMm) {
++        this.lostStepCheckThresholdMm = lostStepCheckThresholdMm;
++    }
++
+     protected class Cleanup implements Step {
+         public Step step() throws JobProcessorException {
+             fireTextStatus("Cleaning up.");
+diff --git a/src/main/java/org/openpnp/machine/reference/driver/GcodeAsyncDriver.java b/src/main/java/org/openpnp/machine/reference/driver/GcodeAsyncDriver.java
+index 94e72ca4..24b14aef 100644
+--- a/src/main/java/org/openpnp/machine/reference/driver/GcodeAsyncDriver.java
++++ b/src/main/java/org/openpnp/machine/reference/driver/GcodeAsyncDriver.java
+@@ -283,6 +283,10 @@ public class GcodeAsyncDriver extends GcodeDriver {
+                     // the exception as an error response, it will be reported when the driver wants to do the next step. 
+                     errorResponse = new Line(e.getMessage());
+                     //Logger.error("[{}] {}", getCommunications().getConnectionName(), e);
++                    // PlaceStation: wake drainCommandQueue() so the error surfaces immediately.
++                    synchronized(GcodeAsyncDriver.this) {
++                        GcodeAsyncDriver.this.notifyAll();
++                    }
+                 }
+             }
+             Logger.trace("[{}] disconnectRequested, bye-bye.", connectionName);
+@@ -401,7 +405,8 @@ public class GcodeAsyncDriver extends GcodeDriver {
+         while (!confirmationComplete) {
+             try {
+                 synchronized(this) { 
+-                    wait(timeout);
++                    // PlaceStation: wake up regularly, so bailOnError() catches a lost connection quickly.
++                    wait(timeout <= 0 ? 250 : Math.min(timeout, 250));
+                 }
+             }
+             catch (InterruptedException e) {
+diff --git a/src/main/java/org/openpnp/machine/reference/driver/GcodeDriver.java b/src/main/java/org/openpnp/machine/reference/driver/GcodeDriver.java
+index 1d3becad..f0825c8b 100644
+--- a/src/main/java/org/openpnp/machine/reference/driver/GcodeDriver.java
++++ b/src/main/java/org/openpnp/machine/reference/driver/GcodeDriver.java
+@@ -548,6 +548,13 @@ public class GcodeDriver extends AbstractReferenceDriver implements Named {
+ 
+     @Override
+     public void setEnabled(boolean enabled) throws Exception {
++        if (enabled && connected && !disconnectRequested && !isReaderAlive()) {
++            // PlaceStation: the serial link died earlier (USB re-plug, EMI, controller reset). With
++            // connection-keep-alive we would otherwise stay "connected" to a dead port forever, and every
++            // re-enable would fail. Drop the dead link and open a fresh one.
++            Logger.warn("[{}] serial connection was lost, reconnecting.", getCommunications().getConnectionName());
++            disconnect();
++        }
+         if (enabled && !connected) {
+             connect();
+         }
+@@ -1286,15 +1293,33 @@ public class GcodeDriver extends AbstractReferenceDriver implements Named {
+         if (timeout == -1) {
+             timeout = infinityTimeoutMilliseconds;
+         }
+-        Line receivedConfirmation = receivedConfirmationsQueue.poll(timeout, TimeUnit.MILLISECONDS);
+-        if (receivedConfirmation != null) {
+-            Logger.trace("[{}] confirmed {}", getCommunications().getConnectionName(), command);
+-            return receivedConfirmation;
++        // PlaceStation: wait in short slices so a lost serial connection is noticed within a quarter
++        // second, not after the full (up to 60 s) timeout that froze the UI.
++        long deadline = System.currentTimeMillis() + timeout;
++        while (true) {
++            long remaining = deadline - System.currentTimeMillis();
++            if (remaining <= 0) {
++                break;
++            }
++            Line receivedConfirmation = receivedConfirmationsQueue.poll(Math.min(remaining, 250), TimeUnit.MILLISECONDS);
++            if (receivedConfirmation != null) {
++                Logger.trace("[{}] confirmed {}", getCommunications().getConnectionName(), command);
++                return receivedConfirmation;
++            }
++            if (!disconnectRequested && !isReaderAlive()) {
++                throw new Exception(getCommunications().getConnectionName()
++                        +" serial connection to the controller was lost while waiting for "+command
++                        +". Switch the machine off and on again to reconnect.");
++            }
+         }
+         // Timeout expired.
+         throw new Exception(getCommunications().getConnectionName()+" timeout waiting for response to "+command);
+     }
+ 
++    protected boolean isReaderAlive() {
++        return readerThread != null && readerThread.isAlive();
++    }
++
+     protected void bailOnError() throws Exception {
+         if (errorResponse != null) {
+             Line error = errorResponse; 
+@@ -1526,7 +1551,12 @@ public class GcodeDriver extends AbstractReferenceDriver implements Named {
+                         return;
+                     }
+                     else {
+-                        Logger.error(e, "[{}] Read error", connectionName);
++                        Logger.error(e, "[{}] Read error, serial connection lost", connectionName);
++                        // PlaceStation: wake up threads waiting for completion, so they see the dead
++                        // reader in bailOnError() right away instead of waiting out their timeout.
++                        synchronized (GcodeDriver.this) {
++                            GcodeDriver.this.notifyAll();
++                        }
+                         return;
+                     }
+                 }
+-- 
+2.34.1
+

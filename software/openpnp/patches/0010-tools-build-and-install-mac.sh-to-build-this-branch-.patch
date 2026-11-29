@@ -1,0 +1,55 @@
+From 63ba7e76c59fdb31658bdf1095697a6d3e9b9dba Mon Sep 17 00:00:00 2001
+From: Vishal Tejwani <placestation@zohomail.in>
+Date: Sat, 28 Nov 2026 20:53:03 +0000
+Subject: [PATCH 10/17] tools: build-and-install-mac.sh to build this branch
+ and swap it into OpenPnP.app with backup
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_011NiShcAfGsGvUAtrDHrphv
+---
+ tools/build-and-install-mac.sh | 33 +++++++++++++++++++++++++++++++++
+ 1 file changed, 33 insertions(+)
+ create mode 100755 tools/build-and-install-mac.sh
+
+diff --git a/tools/build-and-install-mac.sh b/tools/build-and-install-mac.sh
+new file mode 100755
+index 00000000..a3d37e93
+--- /dev/null
++++ b/tools/build-and-install-mac.sh
+@@ -0,0 +1,33 @@
++#!/bin/bash
++# Build this OpenPnP branch and swap it into the installed OpenPnP app on macOS.
++# Keeps a dated backup of the old jar and lib folder next to them.
++# Usage:  bash ~/openpnp/tools/build-and-install-mac.sh            (build + install)
++#         bash ~/openpnp/tools/build-and-install-mac.sh --dry-run  (show what it would do)
++set -euo pipefail
++DRY=0; [ "${1:-}" = "--dry-run" ] && DRY=1
++SRC="$(cd "$(dirname "$0")/.." && pwd)"
++cd "$SRC"
++echo "Branch: $(git rev-parse --abbrev-ref HEAD)  commit: $(git rev-parse --short HEAD)"
++
++if ! command -v mvn >/dev/null; then echo "mvn not found (brew install maven)"; exit 1; fi
++if [ $DRY -eq 0 ]; then
++  mvn -q -DskipTests -Dcheckstyle.skip=true package
++fi
++NEWJAR=$(ls target/openpnp-gui-*.jar 2>/dev/null | grep -v -e sources -e javadoc | head -1 || true)
++[ -n "$NEWJAR" ] || { echo "No built jar in target/ (run without --dry-run first)"; [ $DRY -eq 1 ] || exit 1; }
++
++OLDJAR=$(find /Applications "$HOME/Applications" -name 'openpnp-gui-*.jar' -path '*OpenPnP*' 2>/dev/null | head -1 || true)
++[ -n "$OLDJAR" ] || { echo "Installed OpenPnP jar not found under /Applications"; exit 1; }
++APPDIR=$(dirname "$OLDJAR")
++BK="$APPDIR/backup-$(date +%Y%m%d-%H%M%S)"
++echo "Installed jar: $OLDJAR"
++echo "Backup to:     $BK"
++if [ $DRY -eq 1 ]; then echo "(dry run, nothing changed)"; exit 0; fi
++
++mkdir -p "$BK"
++cp -p "$OLDJAR" "$BK/"
++[ -d "$APPDIR/lib" ] && cp -Rp "$APPDIR/lib" "$BK/lib"
++cp "$NEWJAR" "$OLDJAR"
++mkdir -p "$APPDIR/lib"
++cp target/lib/*.jar "$APPDIR/lib/"
++echo "Installed. Restore with: cp -p \"$BK/$(basename "$OLDJAR")\" \"$OLDJAR\" && cp -Rp \"$BK/lib/.\" \"$APPDIR/lib/\""
+-- 
+2.34.1
+

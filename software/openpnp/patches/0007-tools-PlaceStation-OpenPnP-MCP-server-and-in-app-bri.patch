@@ -1,0 +1,714 @@
+From 5f18ee91e8123cafc975ea47d9debe14a1f4d1ce Mon Sep 17 00:00:00 2001
+From: Vishal Tejwani <placestation@zohomail.in>
+Date: Sat, 28 Nov 2026 20:35:38 +0000
+Subject: [PATCH 07/17] tools: PlaceStation OpenPnP MCP server and in-app
+ bridge
+
+Bridge (Jython startup script) serves status, camera frames, pipeline runs,
+config save and armed-only code execution on 127.0.0.1 with a token. The
+stdio MCP server exposes these plus config/log file reading to Claude.
+Motion-capable tools work only while a person arms the bridge from the
+OpenPnP Scripts menu (30 min).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_011NiShcAfGsGvUAtrDHrphv
+---
+ tools/openpnp-mcp/README.md                   |  39 +++
+ .../__pycache__/openpnp_mcp.cpython-310.pyc   | Bin 0 -> 10281 bytes
+ .../openpnp2-scripts/Events/Startup.py        | 267 ++++++++++++++++++
+ .../openpnp2-scripts/MCP/Arm MCP (30 min).py  |   5 +
+ .../openpnp2-scripts/MCP/Disarm MCP.py        |   4 +
+ tools/openpnp-mcp/openpnp_mcp.py              | 213 ++++++++++++++
+ 6 files changed, 528 insertions(+)
+ create mode 100644 tools/openpnp-mcp/README.md
+ create mode 100644 tools/openpnp-mcp/__pycache__/openpnp_mcp.cpython-310.pyc
+ create mode 100644 tools/openpnp-mcp/openpnp2-scripts/Events/Startup.py
+ create mode 100644 tools/openpnp-mcp/openpnp2-scripts/MCP/Arm MCP (30 min).py
+ create mode 100644 tools/openpnp-mcp/openpnp2-scripts/MCP/Disarm MCP.py
+ create mode 100644 tools/openpnp-mcp/openpnp_mcp.py
+
+diff --git a/tools/openpnp-mcp/README.md b/tools/openpnp-mcp/README.md
+new file mode 100644
+index 00000000..94cf4e11
+--- /dev/null
++++ b/tools/openpnp-mcp/README.md
+@@ -0,0 +1,39 @@
++# PlaceStation OpenPnP MCP
++
++Lets Claude read and drive OpenPnP: machine state, camera frames, vision
++pipelines, config files, logs, raw G-code, and full Jython access to the
++OpenPnP Java API.
++
++## Parts
++
++- `openpnp2-scripts/Events/Startup.py` - runs inside OpenPnP at startup and
++  serves a small HTTP API on 127.0.0.1:8765 (token in `~/.openpnp2/mcp/token`).
++- `openpnp2-scripts/MCP/Arm MCP (30 min).py`, `Disarm MCP.py` - Scripts menu
++  entries. Only a person can arm; while disarmed Claude can read but not move.
++- `openpnp_mcp.py` - the MCP server (stdio, Python 3 standard library only).
++
++## Install (Mac)
++
++1. Copy `openpnp2-scripts/*` into `~/.openpnp2/scripts/` (already done on Vishal's Mac).
++2. Add to `~/Library/Application Support/Claude/claude_desktop_config.json`:
++
++```json
++{
++  "mcpServers": {
++    "openpnp": {
++      "command": "/usr/bin/python3",
++      "args": ["/Users/test/openpnp/tools/openpnp-mcp/openpnp_mcp.py"]
++    }
++  }
++}
++```
++
++3. Restart OpenPnP (log shows "PlaceStation MCP bridge listening") and the Claude app.
++
++## Tools
++
++| Tool | Moves machine? |
++|---|---|
++| openpnp_status, openpnp_camera_image, openpnp_run_pipeline | no |
++| openpnp_read_file, openpnp_list_files, openpnp_log, openpnp_save_config | no |
++| openpnp_exec (Jython), openpnp_gcode | yes, needs Arm |
+diff --git a/tools/openpnp-mcp/__pycache__/openpnp_mcp.cpython-310.pyc b/tools/openpnp-mcp/__pycache__/openpnp_mcp.cpython-310.pyc
+new file mode 100644
+index 0000000000000000000000000000000000000000..3e4391722a9e348f6bdfafc9013f4d45c72c322f
+GIT binary patch
+literal 10281
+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
+Q-;Nw`EqBZv%>(}b0kvOMqW}N^
+
+literal 0
+HcmV?d00001
+
+diff --git a/tools/openpnp-mcp/openpnp2-scripts/Events/Startup.py b/tools/openpnp-mcp/openpnp2-scripts/Events/Startup.py
+new file mode 100644
+index 00000000..4fc63086
+--- /dev/null
++++ b/tools/openpnp-mcp/openpnp2-scripts/Events/Startup.py
+@@ -0,0 +1,267 @@
++# PlaceStation MCP bridge for OpenPnP (Jython 2.7, runs on OpenPnP startup).
++#
++# Starts a small HTTP server on 127.0.0.1 only, so the openpnp_mcp.py MCP server
++# (and through it, Claude) can read machine state, grab camera images and, when
++# ARMED from the OpenPnP Scripts menu, run code that moves the machine.
++#
++# Safety:
++#   - Listens on localhost only and needs the token in ~/.openpnp2/mcp/token.
++#   - Read-only endpoints always work.
++#   - /exec (anything that can move the machine) only works while armed.
++#     Arm/disarm: Scripts > MCP > "Arm MCP (30 min)" / "Disarm MCP".
++#     Nothing in this bridge can arm it; only a person clicking the menu can.
++
++import sys, os, json, traceback, time
++from java.lang import System, Thread, Runnable
++from java.lang import String as JString
++from java.lang import Throwable
++from java.net import InetSocketAddress
++from java.util.concurrent import Executors, Callable
++from java.io import ByteArrayOutputStream, File
++from java.security import SecureRandom
++from javax.imageio import ImageIO
++from com.sun.net.httpserver import HttpServer, HttpHandler
++from org.openpnp.model import Configuration
++from org.pmw.tinylog import Logger
++
++PORT = 8765
++ARM_PROPERTY = "placestation.mcp.armedUntil"
++SERVER_PROPERTY = "placestation.mcp.running"
++
++cfg_dir = Configuration.get().getConfigurationDirectory()
++mcp_dir = File(cfg_dir, "mcp")
++mcp_dir.mkdirs()
++token_file = File(mcp_dir, "token")
++
++def _load_or_create_token():
++    path = token_file.getAbsolutePath()
++    if token_file.exists():
++        with open(path) as f:
++            t = f.read().strip()
++            if len(t) >= 32:
++                return t
++    rnd = SecureRandom()
++    t = "".join("%02x" % (rnd.nextInt(256)) for _ in range(24))
++    with open(path, "w") as f:
++        f.write(t)
++    try:
++        os.chmod(path, 0600)
++    except Exception:
++        pass
++    return t
++
++TOKEN = _load_or_create_token()
++
++def armed_seconds_left():
++    until = System.getProperty(ARM_PROPERTY)
++    if not until:
++        return 0
++    left = (long(until) - System.currentTimeMillis()) / 1000.0
++    return max(0, left)
++
++def _loc(l):
++    if l is None:
++        return None
++    return {"x": l.getX(), "y": l.getY(), "z": l.getZ(), "rotation": l.getRotation(),
++            "units": str(l.getUnits())}
++
++def status():
++    m = Configuration.get().getMachine()
++    out = {
++        "enabled": m.isEnabled(),
++        "homed": m.isHomed(),
++        "busy": m.isBusy(),
++        "armed_seconds_left": armed_seconds_left(),
++        "heads": [],
++        "cameras": [c.getName() for c in m.getAllCameras()],
++        "drivers": [{"name": d.getName(), "class": d.getClass().getSimpleName()} for d in m.getDrivers()],
++        "motion_planner": m.getMotionPlanner().getClass().getSimpleName(),
++    }
++    for h in m.getHeads():
++        hd = {"name": h.getName(), "nozzles": [], "cameras": []}
++        for n in h.getNozzles():
++            part = n.getPart()
++            hd["nozzles"].append({
++                "name": n.getName(),
++                "location": _loc(n.getLocation()),
++                "part": part.getId() if part is not None else None,
++                "nozzle_tip": n.getNozzleTip().getName() if n.getNozzleTip() is not None else None,
++            })
++        for c in h.getCameras():
++            hd["cameras"].append({"name": c.getName(), "location": _loc(c.getLocation())})
++        out["heads"].append(hd)
++    return out
++
++def find_camera(name):
++    m = Configuration.get().getMachine()
++    for c in m.getAllCameras():
++        if c.getName() == name:
++            return c
++    raise Exception("No camera named %s" % name)
++
++def gcode(cmd, timeout_ms=10000, driver_name=None):
++    """Send raw G-code the way OpenPnP's G-code console does; returns the response lines.
++    Waits for still-stand first so it never interleaves with planned motion."""
++    from org.openpnp.spi import MotionPlanner
++    m = Configuration.get().getMachine()
++    drv = None
++    for d in m.getDrivers():
++        if driver_name is None or d.getName() == driver_name:
++            drv = d
++            break
++    m.getMotionPlanner().waitForCompletion(None, MotionPlanner.CompletionType.WaitForStillstand)
++    lines = [l.getLine() for l in drv.receiveResponses()]
++    drv.sendCommand(cmd, long(timeout_ms))
++    from org.openpnp.machine.reference.driver.GcodeDriver import CommandType
++    regex = drv.getCommand(None, CommandType.COMMAND_CONFIRM_REGEX)
++    for l in drv.receiveResponses(regex, long(timeout_ms), lambda r: r):
++        lines.append(l.getLine())
++    return lines
++
++class _Exec(Callable):
++    def __init__(self, code):
++        self.code = code
++        self.out = []
++    def call(self):
++        env = {
++            "machine": Configuration.get().getMachine(),
++            "config": Configuration.get(),
++            "result": None,
++            "log": self.out.append,
++            "gcode": gcode,
++            "find_camera": find_camera,
++        }
++        exec(self.code, env)
++        return env.get("result")
++
++def run_exec(code, in_machine_task, timeout_ms=300000):
++    task = _Exec(code)
++    if in_machine_task:
++        # busy timeout 10 s, execute timeout so a stuck task never hangs the bridge
++        res = Configuration.get().getMachine().execute(task, False, long(10000), long(timeout_ms))
++    else:
++        res = task.call()
++    try:
++        json.dumps(res)
++    except Exception:
++        res = str(res)
++    return {"result": res, "log": [str(x) for x in task.out]}
++
++
++import base64
++
++def _png_bytes(bimg):
++    bos = ByteArrayOutputStream()
++    ImageIO.write(bimg, "png", bos)
++    return bos.toByteArray()
++
++def _model_to_json(model, depth=0):
++    """Best-effort JSON view of a pipeline stage model (lists of shapes, results, numbers)."""
++    if model is None or isinstance(model, (bool, int, long, float, str, unicode)):
++        return model
++    if depth > 3:
++        return str(model)
++    try:
++        from java.util import List as JList, Map as JMap
++        if isinstance(model, JList) or isinstance(model, list):
++            items = list(model)
++            return {"count": len(items), "items": [_model_to_json(x, depth + 1) for x in items[:50]]}
++        if isinstance(model, JMap):
++            return dict((str(k), _model_to_json(model.get(k), depth + 1)) for k in list(model.keySet())[:50])
++    except Exception:
++        pass
++    return str(model)
++
++def run_pipeline(req):
++    from org.openpnp.vision.pipeline import CvPipeline
++    from org.openpnp.util import OpenCvUtils
++    cam = find_camera(req.get("camera", "Top"))
++    want_images = set(req.get("images", []))  # stage names to return images for; "*" = all
++    pipeline = CvPipeline(req["pipeline_xml"])
++    try:
++        pipeline.setProperty("camera", cam)
++        t0 = System.nanoTime()
++        pipeline.process()
++        total_ms = (System.nanoTime() - t0) / 1e6
++        stages = []
++        for st in pipeline.getStages():
++            r = pipeline.getResult(st)
++            entry = {"name": st.getName(), "class": st.getClass().getSimpleName(), "enabled": st.isEnabled()}
++            if r is not None:
++                try:
++                    entry["ms"] = r.processingTimeNs / 1e6
++                except Exception:
++                    pass
++                entry["model"] = _model_to_json(r.model)
++                if r.image is not None and ("*" in want_images or st.getName() in want_images):
++                    entry["image_png_b64"] = base64.b64encode(str(bytearray(_png_bytes(OpenCvUtils.toBufferedImage(r.image)))))
++            stages.append(entry)
++        return {"total_ms": total_ms, "stages": stages}
++    finally:
++        pipeline.close()
++
++class Handler(HttpHandler):
++    def handle(self, ex):
++        code = 200
++        ctype = "application/json"
++        body = None
++        try:
++            if ex.getRequestHeaders().getFirst("X-Token") != TOKEN:
++                code, body = 401, json.dumps({"error": "bad token"})
++            else:
++                path = ex.getRequestURI().getPath()
++                query = ex.getRequestURI().getQuery() or ""
++                params = dict(p.split("=", 1) for p in query.split("&") if "=" in p)
++                raw = ex.getRequestBody().readAllBytes() if ex.getRequestMethod() == "POST" else None
++                req = json.loads(unicode(JString(raw, "UTF-8"))) if raw else {}
++                if path == "/status":
++                    body = json.dumps(status())
++                elif path == "/camera":
++                    cam = find_camera(params.get("name", "Top"))
++                    img = cam.settleAndCapture() if params.get("settle", "0") == "1" else cam.capture()
++                    bos = ByteArrayOutputStream()
++                    ImageIO.write(img, "png", bos)
++                    ctype, body = "image/png", bos.toByteArray()
++                elif path == "/exec":
++                    if armed_seconds_left() <= 0:
++                        code, body = 403, json.dumps({"error": "not armed: in OpenPnP use Scripts > MCP > Arm MCP (30 min)"})
++                    else:
++                        body = json.dumps(run_exec(req.get("code", ""), req.get("machine_task", True), req.get("timeout_ms", 300000)))
++                elif path == "/pipeline":
++                    # Runs a vision pipeline on the current camera image. Captures only, no motion.
++                    body = json.dumps(run_pipeline(req))
++                elif path == "/save":
++                    # Flushes the in-memory configuration to the XML files so they can be read.
++                    Configuration.get().save()
++                    body = json.dumps({"saved": True})
++                elif path == "/ping":
++                    body = json.dumps({"ok": True, "armed_seconds_left": armed_seconds_left()})
++                else:
++                    code, body = 404, json.dumps({"error": "unknown path " + path})
++        except (Exception, Throwable) as e:
++            # Java exceptions are not Python Exceptions in Jython, so catch both,
++            # otherwise the request would hang without a reply.
++            code = 500
++            body = json.dumps({"error": "%s: %s" % (type(e).__name__, e), "trace": traceback.format_exc()[-3000:]})
++        if isinstance(body, unicode) or isinstance(body, str):
++            body = JString(body).getBytes("UTF-8")
++        try:
++            ex.getResponseHeaders().set("Content-Type", ctype)
++            ex.sendResponseHeaders(code, len(body))
++            os_ = ex.getResponseBody()
++            os_.write(body)
++            os_.close()
++        finally:
++            ex.close()
++
++if System.getProperty(SERVER_PROPERTY) is None:
++    try:
++        server = HttpServer.create(InetSocketAddress("127.0.0.1", PORT), 0)
++        server.createContext("/", Handler())
++        server.setExecutor(Executors.newCachedThreadPool())
++        server.start()
++        System.setProperty(SERVER_PROPERTY, "1")
++        System.clearProperty(ARM_PROPERTY)
++        Logger.info("PlaceStation MCP bridge listening on 127.0.0.1:%d" % PORT)
++    except Exception as e:
++        Logger.error("PlaceStation MCP bridge failed to start: " + str(e))
+diff --git a/tools/openpnp-mcp/openpnp2-scripts/MCP/Arm MCP (30 min).py b/tools/openpnp-mcp/openpnp2-scripts/MCP/Arm MCP (30 min).py
+new file mode 100644
+index 00000000..fff1f9f7
+--- /dev/null
++++ b/tools/openpnp-mcp/openpnp2-scripts/MCP/Arm MCP (30 min).py	
+@@ -0,0 +1,5 @@
++# Lets Claude (through the MCP bridge) run machine-moving code for the next 30 minutes.
++from java.lang import System
++from javax.swing import JOptionPane
++System.setProperty("placestation.mcp.armedUntil", str(System.currentTimeMillis() + 30 * 60 * 1000))
++JOptionPane.showMessageDialog(None, "MCP armed for 30 minutes.\nKeep the E-stop within reach.\nUse Scripts > MCP > Disarm MCP to stop earlier.")
+diff --git a/tools/openpnp-mcp/openpnp2-scripts/MCP/Disarm MCP.py b/tools/openpnp-mcp/openpnp2-scripts/MCP/Disarm MCP.py
+new file mode 100644
+index 00000000..de5e5301
+--- /dev/null
++++ b/tools/openpnp-mcp/openpnp2-scripts/MCP/Disarm MCP.py	
+@@ -0,0 +1,4 @@
++from java.lang import System
++from javax.swing import JOptionPane
++System.clearProperty("placestation.mcp.armedUntil")
++JOptionPane.showMessageDialog(None, "MCP disarmed. Claude can only read status and images now.")
+diff --git a/tools/openpnp-mcp/openpnp_mcp.py b/tools/openpnp-mcp/openpnp_mcp.py
+new file mode 100644
+index 00000000..27aab1f8
+--- /dev/null
++++ b/tools/openpnp-mcp/openpnp_mcp.py
+@@ -0,0 +1,213 @@
++#!/usr/bin/env python3
++"""PlaceStation OpenPnP MCP server (stdio, Python 3 standard library only).
++
++Talks to the bridge that ~/.openpnp2/scripts/Events/Startup.py starts inside
++OpenPnP (127.0.0.1:8765), and reads OpenPnP's config/log files directly.
++
++Read-only tools always work. openpnp_exec / openpnp_gcode can move the machine
++and only work while a person has armed the bridge in OpenPnP
++(Scripts > MCP > Arm MCP (30 min)).
++"""
++import base64, json, os, re, sys, urllib.parse, urllib.request, urllib.error
++
++HOME = os.path.expanduser("~")
++CFG = os.path.join(HOME, ".openpnp2")
++BRIDGE = os.environ.get("OPENPNP_BRIDGE", "http://127.0.0.1:8765")
++PROTOCOL = "2025-06-18"
++
++
++def token():
++    with open(os.path.join(CFG, "mcp", "token")) as f:
++        return f.read().strip()
++
++
++def call_bridge(path, payload=None, timeout=120, raw=False):
++    data = json.dumps(payload).encode() if payload is not None else None
++    req = urllib.request.Request(BRIDGE + path, data=data, method="POST" if data is not None else "GET",
++                                 headers={"X-Token": token(), "Content-Type": "application/json"})
++    try:
++        with urllib.request.urlopen(req, timeout=timeout) as r:
++            body = r.read()
++            return body if raw else json.loads(body)
++    except urllib.error.HTTPError as e:
++        try:
++            msg = json.loads(e.read()).get("error")
++        except Exception:
++            msg = str(e)
++        raise RuntimeError("OpenPnP bridge %s: %s" % (e.code, msg))
++    except urllib.error.URLError as e:
++        raise RuntimeError("OpenPnP bridge not reachable (is OpenPnP running with the MCP Startup script?): %s" % e)
++
++
++def safe_path(p):
++    """Files under ~/.openpnp2 or the OpenPnP source tree only."""
++    full = os.path.realpath(os.path.join(CFG, p) if not os.path.isabs(p) else p)
++    roots = [os.path.realpath(CFG), os.path.realpath(os.path.join(HOME, "openpnp"))]
++    if not any(full == r or full.startswith(r + os.sep) for r in roots):
++        raise RuntimeError("path must be inside ~/.openpnp2 or ~/openpnp")
++    return full
++
++
++def text(s):
++    return {"type": "text", "text": s if isinstance(s, str) else json.dumps(s, indent=1)}
++
++
++def image(png_bytes):
++    return {"type": "image", "data": base64.b64encode(png_bytes).decode(), "mimeType": "image/png"}
++
++
++# ---------------------------------------------------------------- tools
++def t_status(a):
++    return [text(call_bridge("/status"))]
++
++
++def t_camera_image(a):
++    q = "/camera?name=%s&settle=%s" % (urllib.parse.quote(a.get("camera", "Top")), "1" if a.get("settle") else "0")
++    return [image(call_bridge(q, raw=True))]
++
++
++def t_run_pipeline(a):
++    xml = a.get("pipeline_xml")
++    if not xml and a.get("pipeline_file"):
++        with open(safe_path(a["pipeline_file"])) as f:
++            xml = f.read()
++    res = call_bridge("/pipeline", {"camera": a.get("camera", "Top"), "pipeline_xml": xml,
++                                    "images": a.get("images", [])})
++    out = []
++    for st in res["stages"]:
++        b64 = st.pop("image_png_b64", None)
++        if b64:
++            out.append(text("stage image: " + st["name"]))
++            out.append(image(base64.b64decode(b64)))
++    out.insert(0, text(res))
++    return out
++
++
++def t_exec(a):
++    return [text(call_bridge("/exec", {"code": a["code"], "machine_task": a.get("machine_task", True)},
++                             timeout=a.get("timeout_s", 300)))]
++
++
++def t_gcode(a):
++    code = "result = gcode(%r, %d)" % (a["command"], int(a.get("timeout_ms", 10000)))
++    return [text(call_bridge("/exec", {"code": code, "machine_task": True}))]
++
++
++def t_save_config(a):
++    return [text(call_bridge("/save", {}))]
++
++
++def t_read_file(a):
++    p = safe_path(a["path"])
++    with open(p, errors="replace") as f:
++        data = f.read()
++    if a.get("grep"):
++        rx = re.compile(a["grep"])
++        lines = data.splitlines()
++        ctx = int(a.get("context", 0))
++        keep = set()
++        for i, l in enumerate(lines):
++            if rx.search(l):
++                keep.update(range(max(0, i - ctx), min(len(lines), i + ctx + 1)))
++        data = "\n".join("%d: %s" % (i + 1, lines[i]) for i in sorted(keep))
++    off, n = int(a.get("offset", 0)), int(a.get("max_chars", 40000))
++    chunk = data[off:off + n]
++    more = "" if off + n >= len(data) else "\n[... %d more chars, use offset=%d]" % (len(data) - off - n, off + n)
++    return [text(chunk + more)]
++
++
++def t_list_files(a):
++    p = safe_path(a.get("path", "."))
++    out = []
++    for root, dirs, files in os.walk(p):
++        dirs[:] = [d for d in dirs if d not in ("backups", ".git", "target", "node_modules")]
++        depth = root[len(p):].count(os.sep)
++        if depth > int(a.get("depth", 2)):
++            continue
++        for fn in sorted(files):
++            fp = os.path.join(root, fn)
++            out.append("%9d  %s" % (os.path.getsize(fp), os.path.relpath(fp, p)))
++    return [text("\n".join(out[:2000]))]
++
++
++def t_log(a):
++    logp = os.path.join(CFG, "log", "OpenPnP.log")
++    with open(logp, errors="replace") as f:
++        lines = f.read().splitlines()
++    if a.get("grep"):
++        rx = re.compile(a["grep"])
++        lines = [l for l in lines if rx.search(l)]
++    return [text("\n".join(lines[-int(a.get("lines", 200)):]))]
++
++
++TOOLS = {
++    "openpnp_status": (t_status, "Machine state: enabled, homed, busy, armed time left, heads, nozzle positions and parts, cameras, driver and motion planner.", {}),
++    "openpnp_camera_image": (t_camera_image, "Grab a frame from an OpenPnP camera (e.g. 'Top', 'Bottom'). settle=true waits for the camera settle first. No motion.",
++                             {"camera": {"type": "string"}, "settle": {"type": "boolean"}}),
++    "openpnp_run_pipeline": (t_run_pipeline, "Run a vision pipeline (CvPipeline XML, or a file under ~/.openpnp2) on the current camera image. Returns per-stage timing and model results, plus images for the stage names listed in 'images' (or ['*']). No motion.",
++                             {"camera": {"type": "string"}, "pipeline_xml": {"type": "string"}, "pipeline_file": {"type": "string"},
++                              "images": {"type": "array", "items": {"type": "string"}}}),
++    "openpnp_exec": (t_exec, "Run Jython 2.7 code inside OpenPnP with full access to the Java API. Globals: machine, config, log(msg), gcode(cmd, timeout_ms), find_camera(name); set 'result' to return a value. Runs as a machine task by default. Can move the machine: only works while armed in OpenPnP (Scripts > MCP > Arm MCP).",
++                     {"code": {"type": "string"}, "machine_task": {"type": "boolean"}, "timeout_s": {"type": "integer"}}),
++    "openpnp_gcode": (t_gcode, "Send raw G-code to the controller (like OpenPnP's G-code console) after the machine is still; returns the controller's reply lines. Needs the bridge armed.",
++                      {"command": {"type": "string"}, "timeout_ms": {"type": "integer"}}),
++    "openpnp_save_config": (t_save_config, "Write OpenPnP's in-memory configuration to machine.xml, parts.xml, packages.xml etc., so openpnp_read_file sees current values.", {}),
++    "openpnp_read_file": (t_read_file, "Read a file under ~/.openpnp2 (relative path, e.g. machine.xml, vision-settings.xml, log/OpenPnP.log) or ~/openpnp (source). Optional grep regex with context lines; offset/max_chars to page.",
++                          {"path": {"type": "string"}, "grep": {"type": "string"}, "context": {"type": "integer"},
++                           "offset": {"type": "integer"}, "max_chars": {"type": "integer"}}),
++    "openpnp_list_files": (t_list_files, "List files under ~/.openpnp2 (or a subfolder / ~/openpnp path) with sizes.",
++                           {"path": {"type": "string"}, "depth": {"type": "integer"}}),
++    "openpnp_log": (t_log, "Tail OpenPnP.log, optionally filtered by a regex.", {"lines": {"type": "integer"}, "grep": {"type": "string"}}),
++}
++REQUIRED = {"openpnp_exec": ["code"], "openpnp_gcode": ["command"], "openpnp_read_file": ["path"]}
++
++
++def handle(msg):
++    method, mid = msg.get("method"), msg.get("id")
++    if method == "initialize":
++        return {"protocolVersion": msg.get("params", {}).get("protocolVersion", PROTOCOL),
++                "capabilities": {"tools": {}}, "serverInfo": {"name": "openpnp", "version": "0.1.0"}}
++    if method == "ping":
++        return {}
++    if method == "tools/list":
++        return {"tools": [{"name": n, "description": d,
++                           "inputSchema": {"type": "object", "properties": props, "required": REQUIRED.get(n, [])}}
++                          for n, (_, d, props) in TOOLS.items()]}
++    if method == "tools/call":
++        p = msg.get("params", {})
++        fn = TOOLS.get(p.get("name"), (None,))[0]
++        if fn is None:
++            return {"content": [text("unknown tool")], "isError": True}
++        try:
++            return {"content": fn(p.get("arguments") or {})}
++        except Exception as e:
++            return {"content": [text("%s: %s" % (type(e).__name__, e))], "isError": True}
++    if mid is not None:
++        raise LookupError("method not found: %s" % method)
++    return None
++
++
++def main():
++    import urllib.parse  # noqa: F401 (used in t_camera_image)
++    for line in sys.stdin:
++        line = line.strip()
++        if not line:
++            continue
++        try:
++            msg = json.loads(line)
++        except ValueError:
++            continue
++        if "id" not in msg:  # notification
++            continue
++        try:
++            resp = {"jsonrpc": "2.0", "id": msg["id"], "result": handle(msg)}
++        except LookupError as e:
++            resp = {"jsonrpc": "2.0", "id": msg["id"], "error": {"code": -32601, "message": str(e)}}
++        except Exception as e:
++            resp = {"jsonrpc": "2.0", "id": msg["id"], "error": {"code": -32603, "message": str(e)}}
++        sys.stdout.write(json.dumps(resp) + "\n")
++        sys.stdout.flush()
++
++
++if __name__ == "__main__":
++    main()
+-- 
+2.34.1
+
