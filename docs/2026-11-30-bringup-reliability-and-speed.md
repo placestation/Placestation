@@ -3,7 +3,7 @@
 What was done on a freshly built PlaceStation PS 4.2 (mobo-REV05, macOS, OpenPnP PPWA), what was measured, and what is still open.
 Firmware is in [`firmware/marlin/`](../firmware/marlin/); OpenPnP changes, config and pipelines are in [`software/openpnp/`](../software/openpnp/).
 
-Most of the work was done by Claude through the OpenPnP MCP bridge ([`software/openpnp/mcp/`](../software/openpnp/mcp/)), with Vishal at the machine for physical steps.
+Most of the work was done by Claude through **Openpnp - MCP** ([`software/openpnp/mcp/`](../software/openpnp/mcp/)), with Vishal at the machine for physical steps.
 
 ---
 

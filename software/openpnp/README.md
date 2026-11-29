@@ -6,7 +6,7 @@ PlaceStation runs OpenPnP 2.7 on the `press-play-walk-away` (PPWA) branch by Jor
 |---|---|---|
 | [`machine-config/`](machine-config/) | `machine.xml`, `vision-settings.xml`, `packages.xml` and every vision pipeline (nozzle tip calibration, fiducials, bottom vision, feeder) | MIT |
 | [`patches/`](patches/) | PlaceStation changes to OpenPnP as a `git format-patch` series on top of PPWA | GPLv3 |
-| [`mcp/`](mcp/) | OpenPnP MCP bridge: lets Claude read and drive OpenPnP (state, cameras, pipelines, config, Jython, G-code) | GPLv3 (runs inside OpenPnP) |
+| [`mcp/`](mcp/) | **Openpnp - MCP**: lets Claude read and drive OpenPnP (state, cameras, pipelines, config, Jython, G-code) | GPLv3 (runs inside OpenPnP) |
 | [`photon-pocket-calibration/`](photon-pocket-calibration/) | Closed-loop pocket calibration for Photon feeders | GPLv3 |
 | [`tools/launch-openpnp.sh`](tools/launch-openpnp.sh) | Fast macOS launcher: rebuilds only when sources changed, ZGC, AppCDS | MIT |
 
@@ -32,7 +32,7 @@ mvn package -DskipTests
 |---|---|
 | 0001–0003 | Per-feeder pocket calibration for Photon feeders via the top camera, with fixes and UX |
 | 0004–0006 | **Feed After Pick**: the next part is fed while the head travels. Reworked on top of PPWA's pick-offset correction; the feed command only waits for machine stillstand. Includes tests. |
-| 0007–0009, 0011, 0013 | **OpenPnP MCP bridge** (see [`mcp/`](mcp/)), including the Java 17 fixes |
+| 0007–0009, 0011, 0013 | **Openpnp - MCP** (see [`mcp/`](mcp/)), including the Java 17 fixes |
 | 0010, 0012 | macOS build/install helper and fast launcher |
 | 0014 | Serial port list shows the USB product name (**PlaceStation**) and auto-picks the PlaceStation port |
 | 0015 | `OpenPnpCaptureCamera`: fixes native crashes (SIGSEGV in `libopenpnp-capture`) when a camera stream is reopened or closed while the settings UI reads camera properties |

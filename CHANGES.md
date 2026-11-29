@@ -141,7 +141,7 @@ See [`firmware/marlin/README.md`](./firmware/marlin/README.md).
 
 Measurements and the calibration procedure: [`docs/2026-11-30-bringup-reliability-and-speed.md`](./docs/2026-11-30-bringup-reliability-and-speed.md).
 
-## 10. OpenPnP MCP bridge
+## 10. Openpnp - MCP
 
 **Type:** Software addition
 **Files:** `software/openpnp/mcp/`

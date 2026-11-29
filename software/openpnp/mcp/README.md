@@ -1,4 +1,4 @@
-# PlaceStation OpenPnP MCP
+# Openpnp - MCP
 
 Lets Claude read and drive OpenPnP: machine state, camera frames, vision
 pipelines, config files, logs, raw G-code, and full Jython access to the

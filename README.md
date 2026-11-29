@@ -27,7 +27,7 @@ For a detailed list see [CHANGES.md](./CHANGES.md). In brief:
 7. **OpenPnP closed-loop feeder calibration plugin** — vision-based pocket calibration for Photon feeders, integrated into the `press-play-walk-away` branch of OpenPnP
 8. **Custom Marlin firmware** — complete sensorless homing (X, Y, Z), motion tuning, ready-to-flash binary in `firmware/marlin/bin/`
 9. **OpenPnP reliability and speed changes** — camera crash fix, self-verifying visual homing, lost-step guard, async motion config, published vision pipelines
-10. **OpenPnP MCP bridge** — lets an AI assistant read and (when armed) drive OpenPnP
+10. **Openpnp - MCP** — lets an AI assistant read and (when armed) drive OpenPnP
 
 ## Repository structure
 
