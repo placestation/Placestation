@@ -1,0 +1,84 @@
+From 0d3c786059dad5749868528779ee4908cc50590d Mon Sep 17 00:00:00 2001
+From: Vishal Tejwani <placestation@zohomail.in>
+Date: Sat, 28 Nov 2026 21:17:33 +0000
+Subject: [PATCH 11/17] tools/openpnp-mcp: call HttpServer/HttpExchange through
+ public types so the bridge starts on Java 17
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_011NiShcAfGsGvUAtrDHrphv
+---
+ tools/openpnp-mcp/openpnp2-mcp/bridge.py | 35 ++++++++++++++----------
+ 1 file changed, 20 insertions(+), 15 deletions(-)
+
+diff --git a/tools/openpnp-mcp/openpnp2-mcp/bridge.py b/tools/openpnp-mcp/openpnp2-mcp/bridge.py
+index a217c218..7bb85cd1 100644
+--- a/tools/openpnp-mcp/openpnp2-mcp/bridge.py
++++ b/tools/openpnp-mcp/openpnp2-mcp/bridge.py
+@@ -20,7 +20,11 @@ from java.util.concurrent import Executors, Callable
+ from java.io import ByteArrayOutputStream, File
+ from java.security import SecureRandom
+ from javax.imageio import ImageIO
+-from com.sun.net.httpserver import HttpServer, HttpHandler
++from com.sun.net.httpserver import HttpServer, HttpHandler, HttpExchange
++from java.io import InputStream, OutputStream
++# Java 17: the objects behind these interfaces live in jdk.httpserver's internal package,
++# which Jython may not call reflectively. Always call through the public types,
++# e.g. HttpExchange.getRequestURI(ex) instead of ex.getRequestURI().
+ from org.openpnp.model import Configuration
+ from org.pmw.tinylog import Logger
+ 
+@@ -259,13 +263,14 @@ class Handler(HttpHandler):
+         ctype = "application/json"
+         body = None
+         try:
+-            if ex.getRequestHeaders().getFirst("X-Token") != TOKEN:
++            if HttpExchange.getRequestHeaders(ex).getFirst("X-Token") != TOKEN:
+                 code, body = 401, json.dumps({"error": "bad token"})
+             else:
+-                path = ex.getRequestURI().getPath()
+-                query = ex.getRequestURI().getQuery() or ""
++                uri = HttpExchange.getRequestURI(ex)
++                path = uri.getPath()
++                query = uri.getQuery() or ""
+                 params = dict(p.split("=", 1) for p in query.split("&") if "=" in p)
+-                raw = ex.getRequestBody().readAllBytes() if ex.getRequestMethod() == "POST" else None
++                raw = InputStream.readAllBytes(HttpExchange.getRequestBody(ex)) if HttpExchange.getRequestMethod(ex) == "POST" else None
+                 req = json.loads(unicode(JString(raw, "UTF-8"))) if raw else {}
+                 if path == "/status":
+                     body = json.dumps(status())
+@@ -306,22 +311,22 @@ class Handler(HttpHandler):
+         if isinstance(body, unicode) or isinstance(body, str):
+             body = JString(body).getBytes("UTF-8")
+         try:
+-            ex.getResponseHeaders().set("Content-Type", ctype)
+-            ex.sendResponseHeaders(code, len(body))
+-            os_ = ex.getResponseBody()
+-            os_.write(body)
+-            os_.close()
++            HttpExchange.getResponseHeaders(ex).set("Content-Type", ctype)
++            HttpExchange.sendResponseHeaders(ex, code, len(body))
++            os_ = HttpExchange.getResponseBody(ex)
++            OutputStream.write(os_, body)
++            OutputStream.close(os_)
+         finally:
+-            ex.close()
++            HttpExchange.close(ex)
+ 
+ if System.getProperty(SERVER_PROPERTY) is None:
+     try:
+         server = HttpServer.create(InetSocketAddress("127.0.0.1", PORT), 0)
+-        server.createContext("/", Handler())
+-        server.setExecutor(Executors.newCachedThreadPool())
+-        server.start()
++        HttpServer.createContext(server, "/", Handler())
++        HttpServer.setExecutor(server, Executors.newCachedThreadPool())
++        HttpServer.start(server)
+         System.setProperty(SERVER_PROPERTY, "1")
+         System.clearProperty(ARM_PROPERTY)
+         Logger.info("PlaceStation MCP bridge listening on 127.0.0.1:%d" % PORT)
+-    except Exception as e:
++    except (Exception, Throwable) as e:
+         Logger.error("PlaceStation MCP bridge failed to start: " + str(e))
+-- 
+2.34.1
+

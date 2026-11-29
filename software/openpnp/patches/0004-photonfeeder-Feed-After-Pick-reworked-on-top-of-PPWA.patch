@@ -1,0 +1,367 @@
+From f37913535eeb9383004341f5955f01d0f7d2f083 Mon Sep 17 00:00:00 2001
+From: Vishal Tejwani <placestation@zohomail.in>
+Date: Sat, 28 Nov 2026 19:46:54 +0000
+Subject: [PATCH 04/17] photonfeeder: Feed After Pick, reworked on top of PPWA
+ pick offset correction
+
+Advance the tape right after a successful pick so the next pocket is
+already presented when the nozzle comes back, instead of waiting over the
+feeder for the tape to move.
+
+Fixes the flaws of the earlier feed-after-pick attempt:
+- Take back part: a pre-fed pocket already holds the next part, so
+  canTakeBackPart() now returns false while pre-fed (no more two parts in
+  one pocket / tape jams after an aborted job).
+- SkipNext and a pending pre-feed meant the same thing but were handled
+  separately, which could make the machine pick twice from one pocket.
+  One feed() now consumes both.
+- The pre-fed state is persisted, so restarting OpenPnP no longer skips a
+  part; it is cleared on manual tape moves and slot/part/pitch changes.
+- Uses PPWA's PickOffsetCorrection settle()/nudge()/revertNudge(), so the
+  closed loop stays consistent; the vision of the part just picked is
+  applied one cycle later, which keeps the I-loop stable.
+
+Off by default (per-feeder "Feed After Pick?" option); "Verify Pick
+Before Feed?" only pre-feeds when vacuum confirms the part.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_011NiShcAfGsGvUAtrDHrphv
+---
+ .../openpnp/machine/photon/PhotonFeeder.java  | 180 ++++++++++++++++--
+ .../sheets/gui/FeederConfigurationWizard.java |  22 +++
+ .../org/openpnp/translations.properties       |   4 +
+ 3 files changed, 188 insertions(+), 18 deletions(-)
+
+diff --git a/src/main/java/org/openpnp/machine/photon/PhotonFeeder.java b/src/main/java/org/openpnp/machine/photon/PhotonFeeder.java
+index 17b25292..32ddebb4 100644
+--- a/src/main/java/org/openpnp/machine/photon/PhotonFeeder.java
++++ b/src/main/java/org/openpnp/machine/photon/PhotonFeeder.java
+@@ -81,6 +81,30 @@ public class PhotonFeeder extends ReferenceFeeder implements PickOffsetCorrectab
+     @Attribute(required = false)
+     protected boolean moveWhileFeeding = true;
+ 
++    /**
++     * Feed After Pick: advance the tape as soon as the part is picked, so the next pocket is
++     * already presented when the nozzle comes back. The feed runs while the head travels to
++     * bottom vision and placement instead of making the nozzle wait over the feeder.
++     */
++    @Attribute(required = false)
++    protected boolean feedAfterPick = false;
++
++    /** Only pre-feed when the vacuum sensor confirms the part is on the nozzle. */
++    @Attribute(required = false)
++    protected boolean verifyPickBeforeFeed = true;
++
++    /**
++     * True when the tape was already advanced after the last pick, i.e. the pocket at the pick
++     * location holds a fresh part and the next feed() must not advance again. Persisted so an
++     * OpenPnP restart does not skip a part.
++     */
++    @Attribute(required = false)
++    protected boolean prefed = false;
++
++    // Runtime only: a pre-feed was fired and its completion has not been confirmed yet.
++    private boolean prefedInFlight = false;
++    private long prefedDeadlineNanos = 0;
++
+     public PhotonFeeder() {
+         Configuration.get().addListener(new ConfigurationListener.Adapter() {
+             @Override
+@@ -196,6 +220,35 @@ public class PhotonFeeder extends ReferenceFeeder implements PickOffsetCorrectab
+         this.moveWhileFeeding = moveWhileFeeding;
+     }
+ 
++    public boolean getFeedAfterPick() {
++        return feedAfterPick;
++    }
++
++    public void setFeedAfterPick(boolean feedAfterPick) {
++        this.feedAfterPick = feedAfterPick;
++    }
++
++    public boolean getVerifyPickBeforeFeed() {
++        return verifyPickBeforeFeed;
++    }
++
++    public void setVerifyPickBeforeFeed(boolean verifyPickBeforeFeed) {
++        this.verifyPickBeforeFeed = verifyPickBeforeFeed;
++    }
++
++    public boolean isPrefed() {
++        return prefed;
++    }
++
++    /**
++     * Forget any pre-feed. Call whenever the tape position is no longer known to match (manual
++     * tape moves, slot/part/pitch changes).
++     */
++    public void clearPrefed() {
++        prefed = false;
++        prefedInFlight = false;
++    }
++
+     @Override
+     public void findIssues(Solutions solutions) {
+         super.findIssues(solutions);
+@@ -416,6 +469,14 @@ public class PhotonFeeder extends ReferenceFeeder implements PickOffsetCorrectab
+     }
+ 
+     private void feed(Nozzle nozzle, int distance_HundredMicrons) throws Exception {
++        long deadlineNanos = sendFeedCommand(distance_HundredMicrons);
++        awaitFeedCompletion(deadlineNanos, nozzle, true);
++    }
++
++    /**
++     * Sends MoveFeedForward and returns immediately with the deadline to wait for completion.
++     */
++    private long sendFeedCommand(int distance_HundredMicrons) throws Exception {
+         for (int i = 0; i <= photonProperties.getFeederCommunicationMaxRetry(); i++) {
+             findSlotAddressIfNeeded();
+             initializeIfNeeded();
+@@ -443,36 +504,69 @@ public class PhotonFeeder extends ReferenceFeeder implements PickOffsetCorrectab
+             // Use expectedTimeToFeed to bound how long we will wait,
+             // but use polling to check the status of the feed.
+             Duration expectedFeedDuration = Duration.ofMillis(moveFeedForwardResponse.expectedTimeToFeed);
+-            long endTimeNanos = System.nanoTime() + expectedFeedDuration.toNanos() * 3;
+-            for (int j = 0; j <= photonProperties.getFeederCommunicationMaxRetry() || System.nanoTime() <= endTimeNanos; j++) {
+-                Thread.sleep(50); // MAGIC: this feels like a good number, there is no particular reason it is this way.
++            return System.nanoTime() + expectedFeedDuration.toNanos() * 3;
++        }
+ 
+-                if (j == 0 && nozzle != null && Configuration.get().getMachine().isHomed() && getMoveWhileFeeding()) {
+-                    MovableUtils.moveToLocationAtSafeZ(nozzle, getPickLocation().deriveLengths(null, null, nozzle.getEffectiveSafeZ(), null));
+-                }
++        throw new FeedFailureException("Failed to feed for an unknown reason. Is the feeder inserted?");
++    }
++
++    /**
++     * Polls MoveFeedStatus until the feed is done. With sleepFirst=false the status is checked
++     * straight away, so an already finished pre-feed costs a single bus round trip.
++     */
++    private void awaitFeedCompletion(long endTimeNanos, Nozzle nozzle, boolean sleepFirst) throws Exception {
++        for (int j = 0; j <= photonProperties.getFeederCommunicationMaxRetry() || System.nanoTime() <= endTimeNanos; j++) {
++            if (sleepFirst || j > 0) {
++                Thread.sleep(50); // MAGIC: this feels like a good number, there is no particular reason it is this way.
++            }
+ 
+-                MoveFeedStatus moveFeedStatus = new MoveFeedStatus(slotAddress);
+-                MoveFeedStatus.Response moveFeedStatusResponse = moveFeedStatus.send(photonBus);
++            if (j == 0 && nozzle != null && Configuration.get().getMachine().isHomed() && getMoveWhileFeeding()) {
++                MovableUtils.moveToLocationAtSafeZ(nozzle, getPickLocation().deriveLengths(null, null, nozzle.getEffectiveSafeZ(), null));
++            }
+ 
+-                if (moveFeedStatusResponse == null) {
+-                    continue; // Timeout. retry after delay.
+-                }
++            MoveFeedStatus moveFeedStatus = new MoveFeedStatus(slotAddress);
++            MoveFeedStatus.Response moveFeedStatusResponse = moveFeedStatus.send(photonBus);
+ 
+-                if (moveFeedStatusResponse.error == ErrorTypes.NONE) {
+-                    return;
+-                } else if (moveFeedStatusResponse.error == ErrorTypes.COULD_NOT_REACH) {
+-                    throw new FeedFailureException("Feeder could not reach its destination.");
+-                }
++            if (moveFeedStatusResponse == null) {
++                continue; // Timeout. retry after delay.
+             }
+ 
+-            throw new FeedFailureException("Feeder timed out when we requested a feed status update.");
++            if (moveFeedStatusResponse.error == ErrorTypes.NONE) {
++                return;
++            } else if (moveFeedStatusResponse.error == ErrorTypes.COULD_NOT_REACH) {
++                throw new FeedFailureException("Feeder could not reach its destination.");
++            }
+         }
+ 
+-        throw new FeedFailureException("Failed to feed for an unknown reason. Is the feeder inserted?");
++        throw new FeedFailureException("Feeder timed out when we requested a feed status update.");
+     }
+ 
+     @Override
+     public void feed(Nozzle nozzle) throws Exception {
++        if (prefed) {
++            // The tape was already advanced right after the previous pick: the pocket at the pick
++            // location holds a fresh part. Only confirm that the feed finished.
++            // Pre-feed and SkipNext both mean "the part is already there", so one consumes both.
++            if (getFeedOptions() == FeedOptions.SkipNext) {
++                setFeedOptions(FeedOptions.Normal);
++            }
++            boolean inFlight = prefedInFlight;
++            clearPrefed();
++            if (inFlight) {
++                try {
++                    awaitFeedCompletion(prefedDeadlineNanos, null, false);
++                } catch (Exception e) {
++                    // We do not know where the tape ended up. Do not guess: report the failure,
++                    // the job processor will retry with a normal feed.
++                    pickOffsetCorrection.revertNudge();
++                    Logger.warn("{}: Feed After Pick did not complete ({})", getSlotAddress(), e.getMessage());
++                    throw e;
++                }
++            }
++            Logger.debug("{}: Feed After Pick: pocket already presented", getSlotAddress());
++            return;
++        }
++
+         switch (getFeedOptions()) {
+         case Normal:
+             break;
+@@ -499,6 +593,7 @@ public class PhotonFeeder extends ReferenceFeeder implements PickOffsetCorrectab
+     }
+ 
+     public void feedOneMm() throws Exception {
++        clearPrefed();
+         feed(null, 10);
+         pickOffsetCorrection.reset();
+     }
+@@ -595,6 +690,9 @@ public class PhotonFeeder extends ReferenceFeeder implements PickOffsetCorrectab
+     }
+ 
+     public void setSlotAddress(Integer slotAddress) {
++        if (!java.util.Objects.equals(this.slotAddress, slotAddress)) {
++            clearPrefed();
++        }
+         PhotonFeederSlots.Slot oldSlot = getSlot();
+         Integer oldValue = this.slotAddress;
+         String oldName = this.getName();
+@@ -668,6 +766,9 @@ public class PhotonFeeder extends ReferenceFeeder implements PickOffsetCorrectab
+     }
+ 
+     public void setHardwareId(String hardwareId) {
++        if (!java.util.Objects.equals(this.hardwareId, hardwareId)) {
++            clearPrefed();
++        }
+         String oldValue = this.hardwareId;
+         this.hardwareId = hardwareId;
+ 
+@@ -695,6 +796,7 @@ public class PhotonFeeder extends ReferenceFeeder implements PickOffsetCorrectab
+     }
+ 
+     public void setPartPitch(int partPitch) {
++        clearPrefed();
+         this.partPitch = partPitch;
+         pickOffsetCorrection.reset();
+     }
+@@ -806,8 +908,50 @@ public class PhotonFeeder extends ReferenceFeeder implements PickOffsetCorrectab
+         }
+     }
+ 
++    @Override
++    public void postPick(Nozzle nozzle) throws Exception {
++        super.postPick(nozzle);
++        if (!feedAfterPick || prefed || getFeedOptions() != FeedOptions.Normal || !isEnabled()) {
++            return;
++        }
++        if (verifyPickBeforeFeed && nozzle != null
++                && nozzle.isPartOnEnabled(Nozzle.PartOnStep.AfterPick)) {
++            try {
++                if (!nozzle.isPartOn()) {
++                    Logger.debug("{}: Feed After Pick skipped, vacuum says the pick failed", getSlotAddress());
++                    return;
++                }
++            } catch (Exception e) {
++                Logger.warn("{}: Feed After Pick skipped, vacuum check error: {}", getSlotAddress(), e.getMessage());
++                return;
++            }
++        }
++
++        // Same correction handling as a normal feed. The bottom vision of the part just picked is
++        // not known yet; it is applied on the next settle() (one cycle later), which is stable.
++        pickOffsetCorrection.settle();
++        int partPitchNudgeTicks = pickOffsetCorrection.nudge(new Length(0.1, LengthUnit.Millimeters));
++        try {
++            // The Photon data actuator waits for machine still-stand before talking on the bus,
++            // so this fires only once the nozzle has lifted clear of the tape.
++            prefedDeadlineNanos = sendFeedCommand(getPartPitch() * 10 + partPitchNudgeTicks);
++            prefedInFlight = true;
++            prefed = true;
++            Logger.debug("{}: Feed After Pick fired (nudge {} ticks)", getSlotAddress(), partPitchNudgeTicks);
++        } catch (Exception e) {
++            pickOffsetCorrection.revertNudge();
++            clearPrefed();
++            // The pick itself succeeded, so do not fail it; the next feed() advances normally.
++            Logger.warn("{}: Feed After Pick could not be sent: {}", getSlotAddress(), e.getMessage());
++        }
++    }
++
+     @Override
+     public boolean canTakeBackPart() {
++        if (prefed) {
++            // The pocket at the pick location already holds the next part.
++            return false;
++        }
+         return getFeedOptions() == FeedOptions.Normal;
+     }
+ 
+diff --git a/src/main/java/org/openpnp/machine/photon/sheets/gui/FeederConfigurationWizard.java b/src/main/java/org/openpnp/machine/photon/sheets/gui/FeederConfigurationWizard.java
+index 61dba845..387503b2 100644
+--- a/src/main/java/org/openpnp/machine/photon/sheets/gui/FeederConfigurationWizard.java
++++ b/src/main/java/org/openpnp/machine/photon/sheets/gui/FeederConfigurationWizard.java
+@@ -59,6 +59,8 @@ public class FeederConfigurationWizard extends AbstractConfigurationWizard {
+ 	private final LocationButtonsPanel offsetLocationPanel;
+ 	private final JLabel moveWhileFeedingLabel;
+ 	private final JCheckBox moveWhileFeedingCheckBox;
++	private final JCheckBox feedAfterPickCheckBox;
++	private final JCheckBox verifyPickBeforeFeedCheckBox;
+ 	private final LocationButtonsPanel slotLocationPanel;
+ 
+ 	/**
+@@ -198,6 +200,10 @@ public class FeederConfigurationWizard extends AbstractConfigurationWizard {
+ 				FormSpecs.DEFAULT_ROWSPEC,
+ 				FormSpecs.RELATED_GAP_ROWSPEC,
+ 				FormSpecs.DEFAULT_ROWSPEC,
++				FormSpecs.RELATED_GAP_ROWSPEC,
++				FormSpecs.DEFAULT_ROWSPEC,
++				FormSpecs.RELATED_GAP_ROWSPEC,
++				FormSpecs.DEFAULT_ROWSPEC,
+ 				FormSpecs.RELATED_GAP_ROWSPEC,}));
+ 		
+ 		JLabel xOffsetLabel = new JLabel("X"); //$NON-NLS-1$
+@@ -264,6 +270,20 @@ public class FeederConfigurationWizard extends AbstractConfigurationWizard {
+ 		locationPanel.add(moveWhileFeedingCheckBox, "4, 8, left, default"); //$NON-NLS-1$
+ 		moveWhileFeedingCheckBox.setToolTipText(Translations.getString("FeederConfigurationWizard.LocationPanel.moveWhileFeedingLabel.toolTipText"));
+ 
++		JLabel feedAfterPickLabel = new JLabel(Translations.getString("FeederConfigurationWizard.LocationPanel.feedAfterPickLabel.text")); //$NON-NLS-1$
++		feedAfterPickLabel.setToolTipText(Translations.getString("FeederConfigurationWizard.LocationPanel.feedAfterPickLabel.toolTipText")); //$NON-NLS-1$
++		locationPanel.add(feedAfterPickLabel, "2, 10, right, default"); //$NON-NLS-1$
++		feedAfterPickCheckBox = new JCheckBox();
++		feedAfterPickCheckBox.setToolTipText(feedAfterPickLabel.getToolTipText());
++		locationPanel.add(feedAfterPickCheckBox, "4, 10, left, default"); //$NON-NLS-1$
++
++		JLabel verifyPickBeforeFeedLabel = new JLabel(Translations.getString("FeederConfigurationWizard.LocationPanel.verifyPickBeforeFeedLabel.text")); //$NON-NLS-1$
++		verifyPickBeforeFeedLabel.setToolTipText(Translations.getString("FeederConfigurationWizard.LocationPanel.verifyPickBeforeFeedLabel.toolTipText")); //$NON-NLS-1$
++		locationPanel.add(verifyPickBeforeFeedLabel, "2, 12, right, default"); //$NON-NLS-1$
++		verifyPickBeforeFeedCheckBox = new JCheckBox();
++		verifyPickBeforeFeedCheckBox.setToolTipText(verifyPickBeforeFeedLabel.getToolTipText());
++		locationPanel.add(verifyPickBeforeFeedCheckBox, "4, 12, left, default"); //$NON-NLS-1$
++
+ 		contentPanel.add(new PocketCalibrationPanel(feeder));
+ 	}
+ 
+@@ -331,6 +351,8 @@ public class FeederConfigurationWizard extends AbstractConfigurationWizard {
+ 		bind(AutoBinding.UpdateStrategy.READ_WRITE, offsets, "rotation", rotOffsetTf, "text", doubleConverter); //$NON-NLS-1$ //$NON-NLS-2$
+ 
+ 		addWrappedBinding(feeder, "moveWhileFeeding", moveWhileFeedingCheckBox, "selected"); //$NON-NLS-1$ //$NON-NLS-2$
++		addWrappedBinding(feeder, "feedAfterPick", feedAfterPickCheckBox, "selected"); //$NON-NLS-1$ //$NON-NLS-2$
++		addWrappedBinding(feeder, "verifyPickBeforeFeed", verifyPickBeforeFeedCheckBox, "selected"); //$NON-NLS-1$ //$NON-NLS-2$
+ 	}
+ 
+ 	private final Action findSlotAddressAction = new AbstractAction(Translations.getString("FeederConfigurationWizard.FindSlotAddressAction.Name")) { //$NON-NLS-1$
+diff --git a/src/main/resources/org/openpnp/translations.properties b/src/main/resources/org/openpnp/translations.properties
+index b5b564db..1848aa46 100644
+--- a/src/main/resources/org/openpnp/translations.properties
++++ b/src/main/resources/org/openpnp/translations.properties
+@@ -389,6 +389,10 @@ FeederConfigurationWizard.InfoPanel.slotAddressLabel.text=Slot Address\:
+ FeederConfigurationWizard.LocationPanel.Border.title=Location
+ FeederConfigurationWizard.LocationPanel.moveWhileFeedingLabel.text=Move While Feeding?
+ FeederConfigurationWizard.LocationPanel.moveWhileFeedingLabel.toolTipText=move the nozzle above the pick location while feeding the part.
++FeederConfigurationWizard.LocationPanel.feedAfterPickLabel.text=Feed After Pick?
++FeederConfigurationWizard.LocationPanel.feedAfterPickLabel.toolTipText=Advance the tape right after a pick, so the next part is ready when the nozzle returns.
++FeederConfigurationWizard.LocationPanel.verifyPickBeforeFeedLabel.text=Verify Pick Before Feed?
++FeederConfigurationWizard.LocationPanel.verifyPickBeforeFeedLabel.toolTipText=Only feed after pick when the vacuum sensor confirms the part is on the nozzle (needs part-on detection after pick).
+ FeederConfigurationWizard.LocationPanel.offsetLabel.text=Part Offset
+ FeederConfigurationWizard.LocationPanel.rotationOffsetLabel.text=Rotation
+ FeederConfigurationWizard.LocationPanel.slotLocationLabel.text=Slot Location
+-- 
+2.34.1
+

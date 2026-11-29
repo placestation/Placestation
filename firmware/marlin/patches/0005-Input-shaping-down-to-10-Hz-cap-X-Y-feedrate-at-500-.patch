@@ -1,0 +1,51 @@
+From ad0c219a9e5383d610cf20523f8c9d29e6e1b2d9 Mon Sep 17 00:00:00 2001
+From: Ashish Mehtar build <vishal000774481@gmail.com>
+Date: Sun, 29 Nov 2026 21:19:25 +0000
+Subject: [PATCH 5/6] Input shaping down to 10 Hz; cap X/Y feedrate at 500 mm/s
+
+Camera settle sweep on the new machine showed X/Y ringing below the
+old 30 Hz floor. SHAPING_MIN_FREQ 10 with SHAPING_MAX_STEPRATE 80000
+keeps the shaping buffer the same size as before. X/Y max feedrate is
+capped at 500 mm/s so the step rate stays inside the buffer budget.
+
+Note: M500-saved settings override DEFAULT_MAX_FEEDRATE; run M502 then
+M500 after flashing, or send M203 X500 Y500 and M500.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_011NiShcAfGsGvUAtrDHrphv
+---
+ Marlin/Configuration.h     | 2 +-
+ Marlin/Configuration_adv.h | 4 ++--
+ 2 files changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/Marlin/Configuration.h b/Marlin/Configuration.h
+index 59e61a5..65037cc 100644
+--- a/Marlin/Configuration.h
++++ b/Marlin/Configuration.h
+@@ -1229,7 +1229,7 @@
+  * Override with M203
+  *                                      X, Y, Z [, I [, J [, K...]]], E0 [, E1[, E2...]]
+  */
+-#define DEFAULT_MAX_FEEDRATE          { 1500, 1500, 1500, 50000, 50000}
++#define DEFAULT_MAX_FEEDRATE          { 500, 500, 1500, 50000, 50000}  // PlaceStation: X/Y capped at 500 mm/s to stay inside SHAPING_MAX_STEPRATE
+ 
+ //#define LIMITED_MAX_FR_EDITING        // Limit edit via M203 or LCD to DEFAULT_MAX_FEEDRATE * 2
+ #if ENABLED(LIMITED_MAX_FR_EDITING)
+diff --git a/Marlin/Configuration_adv.h b/Marlin/Configuration_adv.h
+index b62884c..0e16c54 100644
+--- a/Marlin/Configuration_adv.h
++++ b/Marlin/Configuration_adv.h
+@@ -1173,8 +1173,8 @@
+     #define SHAPING_FREQ_Y   0          // (Hz) The default dominant resonant frequency on the Y axis.
+     #define SHAPING_ZETA_Y  0.15f       // Damping ratio of the Y axis (range: 0.0 = no damping to 1.0 = critical damping).
+   #endif
+-  #define SHAPING_MIN_FREQ  30        // PlaceStation: lowest frequency M593 may set. Sizes the shaping buffer (RAM).
+-  #define SHAPING_MAX_STEPRATE 240000 // PlaceStation: X+Y steps/s budget at 80 steps/mm (1500 mm/s on both axes). ~20 KB RAM at 30 Hz.
++  #define SHAPING_MIN_FREQ  10        // PlaceStation: lowest frequency M593 may set. Camera settle sweep (Nov 30) showed X/Y ringing below 30 Hz. Sizes the shaping buffer (RAM).
++  #define SHAPING_MAX_STEPRATE 80000  // PlaceStation: X+Y steps/s budget at 80 steps/mm (500 mm/s on both axes). Same ~20 KB RAM as 240000@30 Hz. Keep X/Y max feedrate <= 500 mm/s.
+   //#define SHAPING_MENU                // Add a menu to the LCD to set shaping parameters.
+ #endif
+ 
+-- 
+2.34.1
+

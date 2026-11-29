@@ -1,0 +1,51 @@
+From d662532794c431f6a2141c56112ba70f2177dcd8 Mon Sep 17 00:00:00 2001
+From: Ashish Mehtar build <vishal000774481@gmail.com>
+Date: Sun, 29 Nov 2026 22:25:37 +0000
+Subject: [PATCH 6/6] Home Z to MAX: N1 goes up (N2 down) against the stop
+
+Sensorless Z homing toward MIN (N1 down) was not repeatable. Home to MAX
+instead: Z_HOME_DIR 1, USE_ZMAX_PLUG (DIAG PB5 via Z_STOP_PIN), ZMIN plug
+off. Z_MAX_POS 63 and Z_AFTER_HOMING 31.5 unchanged, assuming the travel
+is symmetric around level; verify level after flashing and trim with
+M206 Z if needed.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_011NiShcAfGsGvUAtrDHrphv
+---
+ Marlin/Configuration.h | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/Marlin/Configuration.h b/Marlin/Configuration.h
+index 65037cc..ca41e51 100644
+--- a/Marlin/Configuration.h
++++ b/Marlin/Configuration.h
+@@ -1085,7 +1085,7 @@
+ // extra connectors. Leave undefined any used for non-endstop and non-probe purposes.
+ #define USE_XMIN_PLUG
+ #define USE_YMIN_PLUG
+-#define USE_ZMIN_PLUG
++//#define USE_ZMIN_PLUG   // PlaceStation: Z now homes to MAX (N1 up), see Z_HOME_DIR
+ #define USE_IMIN_PLUG
+ #define USE_JMIN_PLUG
+ #define USE_KMIN_PLUG
+@@ -1094,7 +1094,7 @@
+ //#define USE_WMIN_PLUG
+ //#define USE_XMAX_PLUG
+ //#define USE_YMAX_PLUG
+-//#define USE_ZMAX_PLUG
++#define USE_ZMAX_PLUG     // PlaceStation: sensorless Z homes UP for N1 (DIAG on PB5)
+ //#define USE_IMAX_PLUG
+ //#define USE_JMAX_PLUG
+ //#define USE_KMAX_PLUG
+@@ -1751,7 +1751,7 @@
+ // :[-1,1]
+ #define X_HOME_DIR -1
+ #define Y_HOME_DIR -1
+-#define Z_HOME_DIR -1
++#define Z_HOME_DIR 1     // PlaceStation: home Z to MAX, N1 goes up (N2 down) against the stop
+ #define I_HOME_DIR 0
+ #define J_HOME_DIR 0
+ #define K_HOME_DIR 0
+-- 
+2.34.1
+

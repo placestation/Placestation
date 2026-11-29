@@ -1,0 +1,219 @@
+From ae8c767f3f460f54a4e1747bdb5ca880aa23e685 Mon Sep 17 00:00:00 2001
+From: Vishal Tejwani <test@Vishals-Macbook.local>
+Date: Sun, 10 May 2026 20:53:25 +0530
+Subject: [PATCH 02/17] fix(photon): pocket calibration crash on Edit Pipeline
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- Remove try-with-resources from PocketCalibrator.calibrate() — CvPipeline
+  implements AutoCloseable which destroyed native OpenCV resources after
+  first use, causing JVM corruption on subsequent calls
+- Match editPipelineAction to the proven pattern used by other feeders
+  (AdvancedLoosePartFeeder, BlindsFeeder) — pass pipeline directly, no clone
+
+Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
+---
+ .../calibration/PocketCalibrationPanel.java   |  16 +--
+ .../photon/calibration/PocketCalibrator.java  | 111 ++++++++----------
+ 2 files changed, 55 insertions(+), 72 deletions(-)
+
+diff --git a/src/main/java/org/openpnp/machine/photon/calibration/PocketCalibrationPanel.java b/src/main/java/org/openpnp/machine/photon/calibration/PocketCalibrationPanel.java
+index 4cb97cb9..a2f89cf8 100644
+--- a/src/main/java/org/openpnp/machine/photon/calibration/PocketCalibrationPanel.java
++++ b/src/main/java/org/openpnp/machine/photon/calibration/PocketCalibrationPanel.java
+@@ -9,15 +9,14 @@ import javax.swing.JPanel;
+ import javax.swing.JSpinner;
+ import javax.swing.SpinnerNumberModel;
+ import javax.swing.border.TitledBorder;
+-import javax.swing.BorderFactory;
+ 
+ import org.openpnp.gui.MainFrame;
+-import org.openpnp.gui.support.Icons;
+ import org.openpnp.model.Configuration;
+ import org.openpnp.machine.photon.PhotonFeeder;
+ import org.openpnp.spi.Camera;
+ import org.openpnp.spi.Machine;
+ import org.openpnp.util.UiUtils;
++import org.openpnp.vision.pipeline.CvPipeline;
+ import org.openpnp.vision.pipeline.ui.CvPipelineEditor;
+ import org.openpnp.vision.pipeline.ui.CvPipelineEditorDialog;
+ 
+@@ -135,23 +134,16 @@ public class PocketCalibrationPanel extends JPanel {
+         @Override
+         public void actionPerformed(ActionEvent e) {
+             UiUtils.messageBoxOnException(() -> {
+-                Machine machine = Configuration.get().getMachine();
+-                Camera camera = machine.getDefaultHead().getDefaultCamera();
+-                // Use a clone so user can cancel the edit
+-                org.openpnp.vision.pipeline.CvPipeline pipeline =
+-                        calibrator.getPipeline().clone();
+-                pipeline.setProperty("camera", camera);
++                CvPipeline pipeline = calibrator.getPipeline();
++                pipeline.setProperty("camera",
++                        Configuration.get().getMachine().getDefaultHead().getDefaultCamera());
+                 pipeline.setProperty("feeder", feeder);
+-
+                 CvPipelineEditor editor = new CvPipelineEditor(pipeline);
+                 CvPipelineEditorDialog dialog = new CvPipelineEditorDialog(
+                         MainFrame.get(),
+                         feeder.getName() + " — Pocket Calibration Pipeline",
+                         editor);
+                 dialog.setVisible(true);
+-
+-                // On close, save the edited pipeline back
+-                calibrator.setPipeline(pipeline);
+             });
+         }
+     };
+diff --git a/src/main/java/org/openpnp/machine/photon/calibration/PocketCalibrator.java b/src/main/java/org/openpnp/machine/photon/calibration/PocketCalibrator.java
+index 5935ca59..6d81b723 100644
+--- a/src/main/java/org/openpnp/machine/photon/calibration/PocketCalibrator.java
++++ b/src/main/java/org/openpnp/machine/photon/calibration/PocketCalibrator.java
+@@ -3,17 +3,13 @@ package org.openpnp.machine.photon.calibration;
+ import java.io.IOException;
+ import java.io.InputStream;
+ import java.util.List;
+-import java.util.concurrent.Callable;
+ 
+ import org.openpnp.machine.photon.PhotonFeeder;
+-import org.openpnp.model.Configuration;
+ import org.openpnp.model.Length;
+ import org.openpnp.model.LengthUnit;
+ import org.openpnp.model.Location;
+ import org.openpnp.spi.Camera;
+-import org.openpnp.spi.Machine;
+ import org.openpnp.util.MovableUtils;
+-import org.openpnp.util.UiUtils;
+ import org.openpnp.util.VisionUtils;
+ import org.openpnp.vision.pipeline.CvPipeline;
+ import org.openpnp.vision.pipeline.CvStage;
+@@ -21,8 +17,6 @@ import org.opencv.core.KeyPoint;
+ import org.opencv.core.Point;
+ import org.simpleframework.xml.Element;
+ import org.simpleframework.xml.Root;
+-import org.simpleframework.xml.core.Commit;
+-import org.simpleframework.xml.core.Persist;
+ import org.slf4j.Logger;
+ import org.slf4j.LoggerFactory;
+ 
+@@ -97,65 +91,62 @@ public class PocketCalibrator {
+         camera.moveTo(target);
+         Thread.sleep(300);
+ 
+-        // Run the pipeline
+-        try (CvPipeline p = pipeline) {
+-            p.setProperty("camera", camera);
+-            p.setProperty("feeder", feeder);
+-            p.setProperty("MaskCircle.diameter",
+-                    new Length(roiRadiusMm * 2.0, LengthUnit.Millimeters));
+-            p.process();
+-
+-            // Pipeline expected to expose a "result" stage that produces a
+-            // single point (the pocket center) — either as KeyPoint, Point,
+-            // or RotatedRect center. Look for any of these.
+-            Point pocketPixel = extractCenterFromPipeline(p);
+-            if (pocketPixel == null) {
+-                return new Result(false,
+-                        "No pocket detected by pipeline. "
+-                        + "Edit the pipeline to debug.",
+-                        null, null, null, 0);
+-            }
++        // Run the pipeline (do NOT use try-with-resources — pipeline is a shared field
++        // and closing it would release native OpenCV resources for subsequent runs/edits)
++        pipeline.setProperty("camera", camera);
++        pipeline.setProperty("feeder", feeder);
++        pipeline.setProperty("MaskCircle.diameter",
++                new Length(roiRadiusMm * 2.0, LengthUnit.Millimeters));
++        pipeline.process();
++
++        // Pipeline expected to expose a "result" stage that produces a
++        // single point (the pocket center) — either as KeyPoint, Point,
++        // or RotatedRect center. Look for any of these.
++        Point pocketPixel = extractCenterFromPipeline(pipeline);
++        if (pocketPixel == null) {
++            return new Result(false,
++                    "No pocket detected by pipeline. "
++                    + "Edit the pipeline to debug.",
++                    null, null, null, 0);
++        }
+ 
+-            // Convert pixel offset to mm
+-            org.openpnp.machine.reference.camera.AbstractSettlingCamera ascam = null;
+-            // Use VisionUtils which handles units-per-pixel correctly
+-            Location detectedMachineLoc = VisionUtils.getPixelLocation(
+-                    camera, pocketPixel.x, pocketPixel.y);
+-            detectedMachineLoc = detectedMachineLoc.convertToUnits(LengthUnit.Millimeters);
+-
+-            // Measured offset = where the pocket actually is, minus where we expected
+-            Location measuredOffset = detectedMachineLoc.subtract(pickLocation);
+-            measuredOffset = measuredOffset.derive(null, null, 0.0, 0.0); // X/Y only
+-
+-            double mag = Math.sqrt(measuredOffset.getX() * measuredOffset.getX()
+-                                 + measuredOffset.getY() * measuredOffset.getY());
+-
+-            LOG.info("Detected pocket at pixel ({}, {}) -> machine {} -> offset {} (|{}|mm)",
+-                    pocketPixel.x, pocketPixel.y, detectedMachineLoc,
+-                    measuredOffset, mag);
+-
+-            if (mag > MAX_CORRECTION_MM) {
+-                return new Result(false,
+-                        String.format("Measured offset %.3fmm exceeds safety limit %.1fmm. "
+-                                    + "Likely vision error.", mag, MAX_CORRECTION_MM),
+-                        measuredOffset, null, pocketPixel, 0);
+-            }
++        // Use VisionUtils which handles units-per-pixel correctly
++        Location detectedMachineLoc = VisionUtils.getPixelLocation(
++                camera, pocketPixel.x, pocketPixel.y);
++        detectedMachineLoc = detectedMachineLoc.convertToUnits(LengthUnit.Millimeters);
++
++        // Measured offset = where the pocket actually is, minus where we expected
++        Location measuredOffset = detectedMachineLoc.subtract(pickLocation);
++        measuredOffset = measuredOffset.derive(null, null, 0.0, 0.0); // X/Y only
+ 
+-            // New feeder offset = current + measured (additive, so re-running converges)
+-            Location newFeederOffset = new Location(LengthUnit.Millimeters,
+-                    currentOffset.getX() + measuredOffset.getX(),
+-                    currentOffset.getY() + measuredOffset.getY(),
+-                    currentOffset.getZ(),
+-                    currentOffset.getRotation());
++        double mag = Math.sqrt(measuredOffset.getX() * measuredOffset.getX()
++                             + measuredOffset.getY() * measuredOffset.getY());
+ 
+-            feeder.setOffset(newFeederOffset);
+-            LOG.info("Wrote new feeder offset: {}", newFeederOffset);
++        LOG.info("Detected pocket at pixel ({}, {}) -> machine {} -> offset {} (|{}|mm)",
++                pocketPixel.x, pocketPixel.y, detectedMachineLoc,
++                measuredOffset, mag);
+ 
+-            return new Result(true,
+-                    String.format("OK. Offset adjusted by dx=%+.3f dy=%+.3f mm.",
+-                            measuredOffset.getX(), measuredOffset.getY()),
+-                    measuredOffset, newFeederOffset, pocketPixel, 0);
++        if (mag > MAX_CORRECTION_MM) {
++            return new Result(false,
++                    String.format("Measured offset %.3fmm exceeds safety limit %.1fmm. "
++                                + "Likely vision error.", mag, MAX_CORRECTION_MM),
++                    measuredOffset, null, pocketPixel, 0);
+         }
++
++        // New feeder offset = current + measured (additive, so re-running converges)
++        Location newFeederOffset = new Location(LengthUnit.Millimeters,
++                currentOffset.getX() + measuredOffset.getX(),
++                currentOffset.getY() + measuredOffset.getY(),
++                currentOffset.getZ(),
++                currentOffset.getRotation());
++
++        feeder.setOffset(newFeederOffset);
++        LOG.info("Wrote new feeder offset: {}", newFeederOffset);
++
++        return new Result(true,
++                String.format("OK. Offset adjusted by dx=%+.3f dy=%+.3f mm.",
++                        measuredOffset.getX(), measuredOffset.getY()),
++                measuredOffset, newFeederOffset, pocketPixel, 0);
+     }
+ 
+     /**
+-- 
+2.34.1
+

@@ -1,0 +1,49 @@
+From bc3fbbc2f5b57439b86fefb499c88e08e0030f26 Mon Sep 17 00:00:00 2001
+From: Vishal Tejwani <placestation@zohomail.in>
+Date: Sat, 28 Nov 2026 20:29:17 +0000
+Subject: [PATCH 06/17] photonfeeder: only the feed command waits for machine
+ still-stand
+
+The PhotonFeederData actuator was coordinated WaitForStillstand, so every
+bus message (status polls, init, identify) stopped the head dead and broke
+continuous motion. Now MoveFeedForward waits explicitly, so the actuator
+can be set to no coordination without risking a tape move while a nozzle
+is still down in a pocket.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_011NiShcAfGsGvUAtrDHrphv
+---
+ .../java/org/openpnp/machine/photon/PhotonFeeder.java  | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/src/main/java/org/openpnp/machine/photon/PhotonFeeder.java b/src/main/java/org/openpnp/machine/photon/PhotonFeeder.java
+index 32ddebb4..8f3b6ec3 100644
+--- a/src/main/java/org/openpnp/machine/photon/PhotonFeeder.java
++++ b/src/main/java/org/openpnp/machine/photon/PhotonFeeder.java
+@@ -42,6 +42,7 @@ import org.openpnp.spi.Actuator;
+ import org.openpnp.spi.Driver;
+ import org.openpnp.spi.Feeder;
+ import org.openpnp.spi.Machine;
++import org.openpnp.spi.MotionPlanner;
+ import org.openpnp.spi.Nozzle;
+ import org.openpnp.spi.PickOffsetCorrectableFeeder;
+ import org.openpnp.spi.PropertySheetHolder;
+@@ -487,6 +488,15 @@ public class PhotonFeeder extends ReferenceFeeder implements PickOffsetCorrectab
+ 
+             verifyFeederLocationIsFullyConfigured();
+ 
++            // The tape must never move while a nozzle could still be down in a pocket, so the feed
++            // command always waits for machine still-stand. Status polls and other bus traffic do
++            // not need that, so the PhotonFeederData actuator itself can run uncoordinated and
++            // stop interrupting continuous motion.
++            Machine machine = Configuration.get().getMachine();
++            if (machine != null && machine.getMotionPlanner() != null) {
++                machine.getMotionPlanner().waitForCompletion(null, MotionPlanner.CompletionType.WaitForStillstand);
++            }
++
+             MoveFeedForward moveFeedForward = new MoveFeedForward(slotAddress, distance_HundredMicrons);
+             MoveFeedForward.Response moveFeedForwardResponse = moveFeedForward.send(photonBus);
+ 
+-- 
+2.34.1
+

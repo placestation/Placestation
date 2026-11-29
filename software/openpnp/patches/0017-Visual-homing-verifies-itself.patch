@@ -1,0 +1,80 @@
+From 74884b757283ea8f61524f1bf7682198363dc2a7 Mon Sep 17 00:00:00 2001
+From: Vishal Tejwani <placestation@zohomail.in>
+Date: Sun, 29 Nov 2026 22:19:23 +0000
+Subject: [PATCH 17/17] Visual homing verifies itself
+
+After the ResetToFiducialLocation reset, look at the homing fiducial once
+more. If it is more than 0.25 mm off, redo the visual reset once; if it is
+still off, fail the homing with a clear message. Seen once on the new
+machine: the first home after start ended 0.94 mm off (the raw sensorless
+drift with the opposite sign, i.e. the correction applied twice).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_011NiShcAfGsGvUAtrDHrphv
+---
+ .../machine/reference/ReferenceHead.java      | 36 +++++++++++++++++++
+ 1 file changed, 36 insertions(+)
+
+diff --git a/src/main/java/org/openpnp/machine/reference/ReferenceHead.java b/src/main/java/org/openpnp/machine/reference/ReferenceHead.java
+index 38cac667..a24ce865 100644
+--- a/src/main/java/org/openpnp/machine/reference/ReferenceHead.java
++++ b/src/main/java/org/openpnp/machine/reference/ReferenceHead.java
+@@ -33,6 +33,7 @@ import org.openpnp.machine.reference.solutions.HeadSolutions;
+ import org.openpnp.machine.reference.wizards.ReferenceHeadConfigurationWizard;
+ import org.openpnp.model.AxesLocation;
+ import org.openpnp.model.Configuration;
++import org.openpnp.model.LengthUnit;
+ import org.openpnp.model.Location;
+ import org.openpnp.model.Motion.MotionOption;
+ import org.openpnp.model.Part;
+@@ -54,12 +55,47 @@ public class ReferenceHead extends AbstractHead {
+         ReferenceMachine machine = getMachine();
+ 
+         visualHome(machine, true);
++        verifyVisualHome(machine);
+ 
+         super.home();
+         // Let everybody know.
+         getMachine().fireMachineHeadActivity(this);
+     }
+ 
++    /**
++     * PlaceStation: after the visual homing reset, look at the homing fiducial once more. A homing where the
++     * correction did not land right (seen once as a doubled 0.94 mm correction) is redone once, and fails
++     * loudly if it is still off, instead of silently shifting every following placement.
++     */
++    protected void verifyVisualHome(ReferenceMachine machine) throws Exception {
++        if (getVisualHomingMethod() != VisualHomingMethod.ResetToFiducialLocation) {
++            return;
++        }
++        Part homePart = Configuration.get().getPart("FIDUCIAL-HOME");
++        if (homePart == null) {
++            return;
++        }
++        final double limitMm = 0.25;
++        Location expected = getHomingFiducialLocation().convertToUnits(LengthUnit.Millimeters);
++        for (int attempt = 0; ; attempt++) {
++            Location found = machine.getFiducialLocator().getHomeFiducialLocation(getHomingFiducialLocation(), homePart);
++            double deviation = (found == null) ? Double.POSITIVE_INFINITY
++                    : found.convertToUnits(LengthUnit.Millimeters).getLinearDistanceTo(expected);
++            if (deviation <= limitMm) {
++                Logger.info("Visual homing verified, fiducial {} mm off.", String.format("%.3f", deviation));
++                return;
++            }
++            if (attempt >= 1) {
++                throw new Exception(String.format("Visual homing could not be verified: the homing fiducial is "
++                        + "still %.2f mm off after a second reset. Check the fiducial and the camera, then home again.",
++                        deviation));
++            }
++            Logger.warn("Visual homing verification: fiducial {} mm off, resetting again.",
++                    String.format("%.3f", deviation));
++            visualHome(machine, true);
++        }
++    }
++
+     public void visualHome(ReferenceMachine machine, boolean apply) throws Exception {
+         if (getVisualHomingMethod() != VisualHomingMethod.None) {
+             /*
+-- 
+2.34.1
+

@@ -1,0 +1,9 @@
+Marlin/src/core/boards.h:441:#define BOARD_PLACESTATION_REV3       5236  // Placestation Controller REV3 (STM32F407VE / STM32F407VG)
+Marlin/src/core/boards.h:447:#define BOARD_PLACESTATION_REV4       5242  // Placestation Controller REV4 (STM32F407VE / STM32F407VG)
+Marlin/src/core/boards.h:451:#define BOARD_PLACESTATION_REV5       5246  // Placestation Controller REV5 (STM32F407VE / STM32F407VG)
+Marlin/src/pins/pins.h:720:#elif MB(PLACESTATION_REV3)
+Marlin/src/pins/pins.h:721:  #include "stm32f4/pins_PLACESTATION_REV3.h"   // STM32F4                                env:Placestation_REV3
+Marlin/src/pins/pins.h:730:#elif MB(PLACESTATION_REV4)
+Marlin/src/pins/pins.h:731:  #include "stm32f4/pins_PLACESTATION_REV4.h"   // STM32F4                                env:Placestation_REV4
+Marlin/src/pins/pins.h:738:#elif MB(PLACESTATION_REV5)
+Marlin/src/pins/pins.h:739:  #include "stm32f4/pins_PLACESTATION_REV5.h"   // STM32F4                                env:Placestation_REV5

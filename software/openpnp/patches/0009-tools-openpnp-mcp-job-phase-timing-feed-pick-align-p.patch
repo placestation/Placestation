@@ -1,0 +1,164 @@
+From 37e2ca81cb4125807b71ab1436dc12d8d4edbe7a Mon Sep 17 00:00:00 2001
+From: Vishal Tejwani <placestation@zohomail.in>
+Date: Sat, 28 Nov 2026 20:52:15 +0000
+Subject: [PATCH 09/17] tools/openpnp-mcp: job phase timing
+ (feed/pick/align/place) from job status messages
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_011NiShcAfGsGvUAtrDHrphv
+---
+ .../__pycache__/openpnp_mcp.cpython-310.pyc   | Bin 10281 -> 10862 bytes
+ tools/openpnp-mcp/openpnp2-mcp/bridge.py      |  60 ++++++++++++++++++
+ tools/openpnp-mcp/openpnp_mcp.py              |   8 +++
+ 3 files changed, 68 insertions(+)
+
+diff --git a/tools/openpnp-mcp/__pycache__/openpnp_mcp.cpython-310.pyc b/tools/openpnp-mcp/__pycache__/openpnp_mcp.cpython-310.pyc
+index 3e4391722a9e348f6bdfafc9013f4d45c72c322f..2fa241ece26f2542d0d1c71998424345d864e688 100644
+GIT binary patch
+delta 1490
+zcmYk6e`s4(6vy99`pcy4+O18R)~>hBuV$uMHrKkYcB`wK-P~qjgF*cxK67u9*Cy}9
+z`(8ShY|FF*|L_Nvi<@AC^$(>J3QABxnE2QJ87Tf>V&*{T-wFf4e<t;u7aRBBecrj>
+zbIv{Yo_l$>=KnkwH99(63Orkf-AliXD#|7f9)EVgU<O{Z$FUkMk&~<InKBEp@HJ&&
+znD?<!O-VVqk44xX_LN3|QQ%m`0ct;sHPpHfx%WRUUU9H}l_rQAVEY?!n7xNR4LneB
+zg6~N--teJ10W+7Ke2_f@^8djH?Si}6q`jOWcBqk5FN~@6Y3rP-G{fYSJ==)Gh-rJ4
+zVRpC?i`hp|Wiu7m!U%gVP1w;1z%0DaSDXuec8nc|UIf?+Y!1Fb9%3h!9Pbg)#)B&g
+zQJCYb{YGA_1{{BPmfN70v)IoGz$N9T!pIsC?G~{d%&|gNNSd5g?2*%Q+WsciyapbR
+zvh9tuoT)V@vs@L$9eXV;r|Ib<_HcS%v1?l}H9g6vgRItOTZx=02vj@~X%c?;iWx*4
+zkw=_HbT)veUTe1!i^i*odWBa&F<SsG(n)p`Vaa~?pbT^$??|D?0q7#4P`%JS;2_IY
+zxvPVaOLDDe*n1gV!k*A=B?MPlBBf>dqWraIj9jm__Lc~FU9NbJl9IgRq29M49JXf^
+zbW0q-RC|5z$bUR%$Vc*&ca&U~1@ACfmp8oMyO%NI0^*{4t#3B`CYTY27)NClaEpj{
+z(YCjSix3sSs=VJ9YANCHifr{ox~`#V_vH<=R^*J24qQRgPW%)tdkf80B5S1Ik|m#y
+zY*gR(bvBh%FEn<Zi?Mu0H93Wr(R#~hN*Fo%Ql9Jc`h3{5J*K5v1(W8uX{u>%9-{U}
+zqadhyl;+3dfXO&jbw(}2QnNS}rzu0w6z2?_T5>5$)vT7r@T{8T<tR;QtdP{ytQn=c
+zQ7mRTWaVixqv}us!=R#-;WVq777d?-1*SAzGc%mgSS&_o=jXyStLZ#O>(|H<1x^Jw
+zxmC{-JZT69*KCSzUnYppY3Me>lrM7~Of_Y30d-W1^1PAE*h`PWVF>J=S-m-UigaB>
+zyND<wuF6Nd&%?2v8=7?6?M8pZB|jKi*tOGu&gJ#|W0z1q9D3RPB_@7___}(YRtWi4
+z{x$sj6B3jfNr(^SgOUDbJmoLsqmdl>PA>Y7k<aC4{u%O#eCQt{8?rkvMebEk2jawY
+z8v={Y{jqq&S!-Q14PE4u;<l7QfA23?1O1{8pnZIGYfF^m-QZNqJrsYI?V$y7N2WuQ
+zWK*t%yuom-HIZOOGLaB-7~w;-BJ5jrAFY~v09ilCgW-vog+c*w9kGtsK>Ucfi?A!<
+lPg(pVZ-hf6FTVk{$jxv-lF@;VKX&%EIoo_LkBc;I{R{s6pJxC7
+
+delta 1011
+zcmY+BUr19?9LMkP-l@~&9OmYxmYdVLYied{{wvLY<%<Lb!CsblmM;Hnotc^|G*YO9
+zOnxsFi=Y^#P%k$ELF!Q`O0hq}UJ82YsR)9K9@hD7G3s2-=l;(3`}_UQx#xa4v3#sD
+zke!_+iP76^7{20?q))W?cNoQ@UChvTSgH&|&(g!88K0H8{L*Q~XJh5e%~U@KRtWBi
+z$U-e(l_@pp5v%@c)e)KPjp#&PA*)H{QMH@x6ReFW!Yg9?Qy!^xiO#!Nz1Vj~@$F^}
+zDLc6ZB_$gqc_5M|+7z?KR32qCCED0ob1IjrTS#TCkxY++9UKI9NX#}d+arpngdJub
+zbCSo&I$4)^m-@;qtb17IKYgW_C6JhWJTcWHT9^F8h<%1kwCDC@pQ1aH1x&!X7RoJ@
+zA*e0pWdoeYJ7xz=<8!ka7``)C0cwgR3=qbd{Eo&cQRCmtkR&ySw~3fL31Th9bd&uf
+z!~80RX#;_CW8=JzyddEk{>txz+j!LKhDkhYbwCu+x?u>BIZl|sQCnyEoCsB!*OPKx
+zU>W!V#q^(f4&j!-0&d$}>2wqxMx{VCU7|2?k{OC-v9-WnAEq!-_<$m+j-`!zM*@TM
+zA`F=XOkfmGQ9MgFLN2&~uV_mJMxC}^+zX}&s+uHRAY4Sd<D~e6DMynb(VBcU6W1Ib
+ztSIpqG)j6xc&aUyL;%*Xvh<_-hEQVQ<u~b_7UY3oD0!&=Kj{(Hm5ss+yjRu@kMVO^
+zd-{E9RgHF2UdB-W7#s0LvDeiCTiU#<1}v+>omOhAYg8qcaV8WP<G}&GiZ9EZ<~LMG
+zKDP?^qqFfipF+jmlD<XaCU&_!@C@&|n`|G15Yv0Tqy7FduUA$2INeH*>cVesn;~(R
+z+f?%&&8i1pVNh*QISELJ5>^PW3G0N!7Sxt+;9J!NL-<>Cb5=M@^s-Le@ea_%<+x5U
+UfgHEU>0fhq>J`0BZ^;t+AId`j8~^|S
+
+diff --git a/tools/openpnp-mcp/openpnp2-mcp/bridge.py b/tools/openpnp-mcp/openpnp2-mcp/bridge.py
+index 4fc63086..a217c218 100644
+--- a/tools/openpnp-mcp/openpnp2-mcp/bridge.py
++++ b/tools/openpnp-mcp/openpnp2-mcp/bridge.py
+@@ -200,6 +200,59 @@ def run_pipeline(req):
+     finally:
+         pipeline.close()
+ 
++
++# ---------------------------------------------------------------- job timing
++# Records every job-processor status message with a timestamp, so cycle time can be
++# broken down per phase (feed / pick / align / place) after or during a job.
++import collections, threading
++from org.openpnp.spi.JobProcessor import TextStatusListener
++
++_events = collections.deque(maxlen=50000)
++_events_lock = threading.Lock()
++
++class _StatusRecorder(TextStatusListener):
++    def textStatus(self, text):
++        with _events_lock:
++            _events.append((System.currentTimeMillis(), unicode(text)))
++
++def _phase(text):
++    for key, name in (("Feed ", "feed"), ("Pick ", "pick"), ("Aligning ", "align"), ("Placing ", "place"),
++                      ("Checking ", "fiducials"), ("Change nozzle tip", "nozzle_tip_change"),
++                      ("Calibrate nozzle tip", "nozzle_tip_calibration"), ("Planning", "planning"),
++                      ("Preparing", "preparing"), ("Park", "park"), ("Cleaning", "cleanup")):
++        if text.startswith(key):
++            return name
++    return "other"
++
++def timing_summary(since_ms=0):
++    with _events_lock:
++        ev = [e for e in _events if e[0] >= since_ms]
++    phases = {}
++    for i in range(len(ev) - 1):
++        t, text = ev[i]
++        dt = ev[i + 1][0] - t
++        name = _phase(text)
++        if name == "other":
++            continue
++        phases.setdefault(name, []).append(dt)
++    out = {"events": len(ev), "phases": {}}
++    for name, d in phases.items():
++        d = sorted(d)
++        out["phases"][name] = {"count": len(d), "total_s": sum(d) / 1000.0, "mean_ms": sum(d) / float(len(d)),
++                               "p50_ms": d[len(d) // 2], "p90_ms": d[int(len(d) * 0.9)], "max_ms": d[-1]}
++    finished = [e for e in ev if "Job finished" in e[1]]
++    if finished:
++        out["last_job_result"] = finished[-1][1]
++    if ev:
++        out["first_event_ms"], out["last_event_ms"] = ev[0][0], ev[-1][0]
++        out["last_events"] = [{"t": t, "text": x} for t, x in ev[-40:]]
++    return out
++
++try:
++    Configuration.get().getMachine().getPnpJobProcessor().addTextStatusListener(_StatusRecorder())
++except (Exception, Throwable) as _e:
++    Logger.warn("PlaceStation MCP bridge: job timing recorder not attached: " + str(_e))
++
+ class Handler(HttpHandler):
+     def handle(self, ex):
+         code = 200
+@@ -234,6 +287,13 @@ class Handler(HttpHandler):
+                     # Flushes the in-memory configuration to the XML files so they can be read.
+                     Configuration.get().save()
+                     body = json.dumps({"saved": True})
++                elif path == "/timing":
++                    if params.get("clear") == "1":
++                        with _events_lock:
++                            _events.clear()
++                        body = json.dumps({"cleared": True})
++                    else:
++                        body = json.dumps(timing_summary(long(params.get("since", "0"))))
+                 elif path == "/ping":
+                     body = json.dumps({"ok": True, "armed_seconds_left": armed_seconds_left()})
+                 else:
+diff --git a/tools/openpnp-mcp/openpnp_mcp.py b/tools/openpnp-mcp/openpnp_mcp.py
+index 27aab1f8..4e049d02 100644
+--- a/tools/openpnp-mcp/openpnp_mcp.py
++++ b/tools/openpnp-mcp/openpnp_mcp.py
+@@ -93,6 +93,12 @@ def t_gcode(a):
+     return [text(call_bridge("/exec", {"code": code, "machine_task": True}))]
+ 
+ 
++def t_job_timing(a):
++    if a.get("clear"):
++        return [text(call_bridge("/timing?clear=1"))]
++    return [text(call_bridge("/timing?since=%d" % int(a.get("since_ms", 0))))]
++
++
+ def t_save_config(a):
+     return [text(call_bridge("/save", {}))]
+ 
+@@ -151,6 +157,8 @@ TOOLS = {
+                      {"code": {"type": "string"}, "machine_task": {"type": "boolean"}, "timeout_s": {"type": "integer"}}),
+     "openpnp_gcode": (t_gcode, "Send raw G-code to the controller (like OpenPnP's G-code console) after the machine is still; returns the controller's reply lines. Needs the bridge armed.",
+                       {"command": {"type": "string"}, "timeout_ms": {"type": "integer"}}),
++    "openpnp_job_timing": (t_job_timing, "Per-phase job timing from OpenPnP's job status messages: count, mean, p50, p90 and total time for feed, pick, align, place, fiducials, nozzle tip changes, plus the last 'Job finished ... CPH' line. clear=true resets the recording; since_ms limits to events after that epoch time.",
++                           {"clear": {"type": "boolean"}, "since_ms": {"type": "integer"}}),
+     "openpnp_save_config": (t_save_config, "Write OpenPnP's in-memory configuration to machine.xml, parts.xml, packages.xml etc., so openpnp_read_file sees current values.", {}),
+     "openpnp_read_file": (t_read_file, "Read a file under ~/.openpnp2 (relative path, e.g. machine.xml, vision-settings.xml, log/OpenPnP.log) or ~/openpnp (source). Optional grep regex with context lines; offset/max_chars to page.",
+                           {"path": {"type": "string"}, "grep": {"type": "string"}, "context": {"type": "integer"},
+-- 
+2.34.1
+

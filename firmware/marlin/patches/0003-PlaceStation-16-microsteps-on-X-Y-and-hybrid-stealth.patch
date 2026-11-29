@@ -1,0 +1,106 @@
+From bb75c395320aa119ba7cec2ffb0637bb1291f1e1 Mon Sep 17 00:00:00 2001
+From: Vishal Tejwani <placestation@zohomail.in>
+Date: Sun, 29 Nov 2026 06:20:53 +0000
+Subject: [PATCH 3/6] PlaceStation: 16 microsteps on X/Y and hybrid
+ stealthChop/spreadCycle (from Jorropo's LumenPnP REV5 Marlin)
+
+- X/Y microsteps 64 -> 16, steps/mm 320 -> 80: 4x lower step rate, more
+  torque at speed. EEPROM keeps the old 320: after flashing send
+  M92 X80 Y80 and M500 before any move.
+- STEALTHCHOP_XY + HYBRID_THRESHOLD: quiet at standstill, spreadCycle
+  above 50 mm/s (pure spreadCycle hisses at standstill). Z/A/B stay in
+  pure stealthChop.
+- Input shaping buffer re-sized for the lower step rate.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_011NiShcAfGsGvUAtrDHrphv
+---
+ Marlin/Configuration.h     |  2 +-
+ Marlin/Configuration_adv.h | 27 ++++++++++++++-------------
+ 2 files changed, 15 insertions(+), 14 deletions(-)
+
+diff --git a/Marlin/Configuration.h b/Marlin/Configuration.h
+index e7c90f9..59e61a5 100644
+--- a/Marlin/Configuration.h
++++ b/Marlin/Configuration.h
+@@ -1222,7 +1222,7 @@
+  * Override with M92
+  *                                      X, Y, Z [, I [, J [, K...]]], E0 [, E1[, E2...]]
+  */
+-#define DEFAULT_AXIS_STEPS_PER_UNIT   { 320, 320, 40, 4.44, 4.44}
++#define DEFAULT_AXIS_STEPS_PER_UNIT   { 80, 80, 40, 4.44, 4.44}  // PlaceStation: X/Y at 16 microsteps (was 320 @ 64). After flashing: M92 X80 Y80 then M500!
+ 
+ /**
+  * Default Max Feed Rate (linear=mm/s, rotational=°/s)
+diff --git a/Marlin/Configuration_adv.h b/Marlin/Configuration_adv.h
+index 1f94d1a..b62884c 100644
+--- a/Marlin/Configuration_adv.h
++++ b/Marlin/Configuration_adv.h
+@@ -1174,7 +1174,7 @@
+     #define SHAPING_ZETA_Y  0.15f       // Damping ratio of the Y axis (range: 0.0 = no damping to 1.0 = critical damping).
+   #endif
+   #define SHAPING_MIN_FREQ  30        // PlaceStation: lowest frequency M593 may set. Sizes the shaping buffer (RAM).
+-  #define SHAPING_MAX_STEPRATE 400000 // PlaceStation: X+Y steps/s budget (default would be 960k = ~120 KB RAM, too big for the F407). ~33 KB at 30 Hz.
++  #define SHAPING_MAX_STEPRATE 240000 // PlaceStation: X+Y steps/s budget at 80 steps/mm (1500 mm/s on both axes). ~20 KB RAM at 30 Hz.
+   //#define SHAPING_MENU                // Add a menu to the LCD to set shaping parameters.
+ #endif
+ 
+@@ -2852,7 +2852,7 @@
+   #if AXIS_IS_TMC_CONFIG(X)
+     #define X_CURRENT       1000       // (mA) RMS current. Multiply by 1.414 for peak current.
+     #define X_CURRENT_HOME  500   // (mA) PlaceStation: half of run current so a late stall is a soft bump, not a crash
+-    #define X_MICROSTEPS     64        // 0..256
++    #define X_MICROSTEPS     16        // PlaceStation: was 64. 4x lower step rate, more torque at speed (same as Jorropo LumenPnP REV5)
+     #define X_RSENSE          0.11     // Multiplied x1000 for TMC26X
+     #define X_CHAIN_POS      -1        // -1..0: Not chained. 1: MCU MOSI connected. 2: Next in chain, ...
+     //#define X_INTERPOLATE  true      // Enable to override 'INTERPOLATE' for the X axis
+@@ -2872,7 +2872,7 @@
+   #if AXIS_IS_TMC_CONFIG(Y)
+     #define Y_CURRENT       1200
+     #define Y_CURRENT_HOME  600   // Y and Y2 must home at the SAME current (shared M914 threshold, dual driver). Half of run current.
+-    #define Y_MICROSTEPS     64
++    #define Y_MICROSTEPS     16
+     #define Y_RSENSE          0.11
+     #define Y_CHAIN_POS      -1
+     //#define Y_INTERPOLATE  true
+@@ -3155,7 +3155,7 @@
+    * When disabled, Marlin will use spreadCycle stepping mode.
+    */
+   #if HAS_STEALTHCHOP
+-    //#define STEALTHCHOP_XY   // PlaceStation: spreadCycle for torque at high accel. Sensorless homing still switches to StealthChop automatically (tmc_enable_stallguard)
++    #define STEALTHCHOP_XY   // PlaceStation: quiet stealthChop at standstill/slow, spreadCycle above X/Y_HYBRID_THRESHOLD (pure spreadCycle hisses at standstill)
+     #define STEALTHCHOP_Z
+     #define STEALTHCHOP_I
+     #define STEALTHCHOP_J
+@@ -3235,18 +3235,19 @@
+    * STEALTHCHOP_(XY|Z|E) must be enabled to use HYBRID_THRESHOLD.
+    * M913 X/Y/Z/E to live tune the setting
+    */
+-  //#define HYBRID_THRESHOLD
+-
+-  #define X_HYBRID_THRESHOLD     100  // [mm/s]
+-  #define X2_HYBRID_THRESHOLD    100
+-  #define Y_HYBRID_THRESHOLD     100
+-  #define Y2_HYBRID_THRESHOLD    100
+-  #define Z_HYBRID_THRESHOLD       3
++  #define HYBRID_THRESHOLD   // PlaceStation: X/Y switch to spreadCycle (full torque) above 50 mm/s
++
++  #define X_HYBRID_THRESHOLD      50  // [mm/s]
++  #define X2_HYBRID_THRESHOLD     50
++  #define Y_HYBRID_THRESHOLD      50
++  #define Y2_HYBRID_THRESHOLD     50
++  // Huge values round TPWMTHRS to 0, keeping Z/A/B in pure stealthChop as before.
++  #define Z_HYBRID_THRESHOLD  100000
+   #define Z2_HYBRID_THRESHOLD      3
+   #define Z3_HYBRID_THRESHOLD      3
+   #define Z4_HYBRID_THRESHOLD      3
+-  #define I_HYBRID_THRESHOLD       3  // [linear=mm/s, rotational=°/s]
+-  #define J_HYBRID_THRESHOLD       3  // [linear=mm/s, rotational=°/s]
++  #define I_HYBRID_THRESHOLD  100000  // [linear=mm/s, rotational=°/s]
++  #define J_HYBRID_THRESHOLD  100000  // [linear=mm/s, rotational=°/s]
+   #define K_HYBRID_THRESHOLD       3  // [linear=mm/s, rotational=°/s]
+   #define U_HYBRID_THRESHOLD       3  // [mm/s]
+   #define V_HYBRID_THRESHOLD       3
+-- 
+2.34.1
+
