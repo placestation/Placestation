@@ -1,7 +1,7 @@
-From 74884b757283ea8f61524f1bf7682198363dc2a7 Mon Sep 17 00:00:00 2001
+From b4d0ef5a3d411d3f9dc4e035bdd88837934b1a57 Mon Sep 17 00:00:00 2001
 From: Vishal Tejwani <placestation@zohomail.in>
 Date: Sun, 29 Nov 2026 22:19:23 +0000
-Subject: [PATCH 17/17] Visual homing verifies itself
+Subject: [PATCH 17/18] Visual homing verifies itself
 
 After the ResetToFiducialLocation reset, look at the homing fiducial once
 more. If it is more than 0.25 mm off, redo the visual reset once; if it is
@@ -16,7 +16,7 @@ Claude-Session: https://claude.ai/code/session_011NiShcAfGsGvUAtrDHrphv
  1 file changed, 36 insertions(+)
 
 diff --git a/src/main/java/org/openpnp/machine/reference/ReferenceHead.java b/src/main/java/org/openpnp/machine/reference/ReferenceHead.java
-index 38cac667..a24ce865 100644
+index 31bbaecd26..7d0c0ac902 100644
 --- a/src/main/java/org/openpnp/machine/reference/ReferenceHead.java
 +++ b/src/main/java/org/openpnp/machine/reference/ReferenceHead.java
 @@ -33,6 +33,7 @@ import org.openpnp.machine.reference.solutions.HeadSolutions;
@@ -76,5 +76,5 @@ index 38cac667..a24ce865 100644
          if (getVisualHomingMethod() != VisualHomingMethod.None) {
              /*
 -- 
-2.34.1
+2.43.0
 

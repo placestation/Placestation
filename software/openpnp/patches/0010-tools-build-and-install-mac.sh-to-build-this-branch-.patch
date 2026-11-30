@@ -1,7 +1,7 @@
-From 63ba7e76c59fdb31658bdf1095697a6d3e9b9dba Mon Sep 17 00:00:00 2001
+From af351974891923a75520cc098858b66deea1d37b Mon Sep 17 00:00:00 2001
 From: Vishal Tejwani <placestation@zohomail.in>
 Date: Sat, 28 Nov 2026 20:53:03 +0000
-Subject: [PATCH 10/17] tools: build-and-install-mac.sh to build this branch
+Subject: [PATCH 10/18] tools: build-and-install-mac.sh to build this branch
  and swap it into OpenPnP.app with backup
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
@@ -13,7 +13,7 @@ Claude-Session: https://claude.ai/code/session_011NiShcAfGsGvUAtrDHrphv
 
 diff --git a/tools/build-and-install-mac.sh b/tools/build-and-install-mac.sh
 new file mode 100755
-index 00000000..a3d37e93
+index 0000000000..a3d37e934b
 --- /dev/null
 +++ b/tools/build-and-install-mac.sh
 @@ -0,0 +1,33 @@
@@ -51,5 +51,5 @@ index 00000000..a3d37e93
 +cp target/lib/*.jar "$APPDIR/lib/"
 +echo "Installed. Restore with: cp -p \"$BK/$(basename "$OLDJAR")\" \"$OLDJAR\" && cp -Rp \"$BK/lib/.\" \"$APPDIR/lib/\""
 -- 
-2.34.1
+2.43.0
 

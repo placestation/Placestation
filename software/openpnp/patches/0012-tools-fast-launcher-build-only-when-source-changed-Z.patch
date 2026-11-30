@@ -1,7 +1,7 @@
-From 87887542efcf0a89893b04b38a1414541f8d828b Mon Sep 17 00:00:00 2001
+From d974eddf2462f222cd13b08e79eb0f5dd489f7f9 Mon Sep 17 00:00:00 2001
 From: Vishal Tejwani <placestation@zohomail.in>
 Date: Sun, 29 Nov 2026 05:22:54 +0000
-Subject: [PATCH 12/17] tools: fast launcher (build only when source changed,
+Subject: [PATCH 12/18] tools: fast launcher (build only when source changed,
  ZGC, AppCDS)
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
@@ -13,7 +13,7 @@ Claude-Session: https://claude.ai/code/session_011NiShcAfGsGvUAtrDHrphv
 
 diff --git a/tools/launch-openpnp.sh b/tools/launch-openpnp.sh
 new file mode 100755
-index 00000000..57113250
+index 0000000000..57113250c0
 --- /dev/null
 +++ b/tools/launch-openpnp.sh
 @@ -0,0 +1,37 @@
@@ -55,5 +55,5 @@ index 00000000..57113250
 +
 +exec java "${OPTS[@]}" -jar "$JAR"
 -- 
-2.34.1
+2.43.0
 

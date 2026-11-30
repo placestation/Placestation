@@ -1,7 +1,7 @@
-From 0d3c786059dad5749868528779ee4908cc50590d Mon Sep 17 00:00:00 2001
+From 6d94573d2670592e4cd54cd78ba2bd332679d395 Mon Sep 17 00:00:00 2001
 From: Vishal Tejwani <placestation@zohomail.in>
 Date: Sat, 28 Nov 2026 21:17:33 +0000
-Subject: [PATCH 11/17] tools/openpnp-mcp: call HttpServer/HttpExchange through
+Subject: [PATCH 11/18] tools/openpnp-mcp: call HttpServer/HttpExchange through
  public types so the bridge starts on Java 17
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
@@ -11,7 +11,7 @@ Claude-Session: https://claude.ai/code/session_011NiShcAfGsGvUAtrDHrphv
  1 file changed, 20 insertions(+), 15 deletions(-)
 
 diff --git a/tools/openpnp-mcp/openpnp2-mcp/bridge.py b/tools/openpnp-mcp/openpnp2-mcp/bridge.py
-index a217c218..7bb85cd1 100644
+index a217c218ad..7bb85cd1b6 100644
 --- a/tools/openpnp-mcp/openpnp2-mcp/bridge.py
 +++ b/tools/openpnp-mcp/openpnp2-mcp/bridge.py
 @@ -20,7 +20,11 @@ from java.util.concurrent import Executors, Callable
@@ -80,5 +80,5 @@ index a217c218..7bb85cd1 100644
 +    except (Exception, Throwable) as e:
          Logger.error("PlaceStation MCP bridge failed to start: " + str(e))
 -- 
-2.34.1
+2.43.0
 

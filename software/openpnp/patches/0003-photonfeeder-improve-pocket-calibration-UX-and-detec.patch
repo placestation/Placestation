@@ -1,7 +1,7 @@
-From f5cfbc79b449c638632eddeeab83f49da2efde12 Mon Sep 17 00:00:00 2001
+From fc7fca57379854cebabec0e4b5a663fc302d627e Mon Sep 17 00:00:00 2001
 From: Vishal Tejwani <placestation@zohomail.in>
 Date: Mon, 11 May 2026 19:11:03 +0530
-Subject: [PATCH 03/17] photonfeeder: improve pocket calibration UX and
+Subject: [PATCH 03/18] photonfeeder: improve pocket calibration UX and
  detection reliability
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
@@ -32,10 +32,10 @@ Content-Transfer-Encoding: 8bit
  6 files changed, 589 insertions(+), 189 deletions(-)
 
 diff --git a/src/main/java/org/openpnp/machine/photon/PhotonFeeder.java b/src/main/java/org/openpnp/machine/photon/PhotonFeeder.java
-index cd7884e8..17b25292 100644
+index 94b8a6bef4..018aeae7f4 100644
 --- a/src/main/java/org/openpnp/machine/photon/PhotonFeeder.java
 +++ b/src/main/java/org/openpnp/machine/photon/PhotonFeeder.java
-@@ -149,6 +149,7 @@ public class PhotonFeeder extends ReferenceFeeder implements PickOffsetCorrectab
+@@ -148,6 +148,7 @@ public class PhotonFeeder extends ReferenceFeeder implements PickOffsetCorrectab
          this.offset = offsets;
          pickOffsetCorrection.reset();
          firePropertyChange("offsets", oldValue, offsets);
@@ -44,7 +44,7 @@ index cd7884e8..17b25292 100644
  
      public Location getOffset() {
 diff --git a/src/main/java/org/openpnp/machine/photon/PhotonFeederSlots.java b/src/main/java/org/openpnp/machine/photon/PhotonFeederSlots.java
-index 355dda47..55ce22d1 100644
+index 355dda47b3..55ce22d1b4 100644
 --- a/src/main/java/org/openpnp/machine/photon/PhotonFeederSlots.java
 +++ b/src/main/java/org/openpnp/machine/photon/PhotonFeederSlots.java
 @@ -1,5 +1,6 @@
@@ -74,7 +74,7 @@ index 355dda47..55ce22d1 100644
      }
  }
 diff --git a/src/main/java/org/openpnp/machine/photon/calibration/PocketCalibrationPanel.java b/src/main/java/org/openpnp/machine/photon/calibration/PocketCalibrationPanel.java
-index a2f89cf8..01d8dc03 100644
+index a2f89cf8f1..01d8dc03ae 100644
 --- a/src/main/java/org/openpnp/machine/photon/calibration/PocketCalibrationPanel.java
 +++ b/src/main/java/org/openpnp/machine/photon/calibration/PocketCalibrationPanel.java
 @@ -3,6 +3,8 @@ package org.openpnp.machine.photon.calibration;
@@ -269,7 +269,7 @@ index a2f89cf8..01d8dc03 100644
                  CvPipelineEditorDialog dialog = new CvPipelineEditorDialog(
                          MainFrame.get(),
 diff --git a/src/main/java/org/openpnp/machine/photon/calibration/PocketCalibrator.java b/src/main/java/org/openpnp/machine/photon/calibration/PocketCalibrator.java
-index 6d81b723..fff12f59 100644
+index 6d81b72391..fff12f59ff 100644
 --- a/src/main/java/org/openpnp/machine/photon/calibration/PocketCalibrator.java
 +++ b/src/main/java/org/openpnp/machine/photon/calibration/PocketCalibrator.java
 @@ -1,67 +1,115 @@
@@ -966,7 +966,7 @@ index 6d81b723..fff12f59 100644
          this.pipeline = createDefaultPipeline();
      }
 diff --git a/src/main/java/org/openpnp/machine/photon/sheets/gui/SlotProxy.java b/src/main/java/org/openpnp/machine/photon/sheets/gui/SlotProxy.java
-index d978f7c0..09fbda04 100644
+index d978f7c0fa..09fbda04de 100644
 --- a/src/main/java/org/openpnp/machine/photon/sheets/gui/SlotProxy.java
 +++ b/src/main/java/org/openpnp/machine/photon/sheets/gui/SlotProxy.java
 @@ -5,12 +5,21 @@ import org.openpnp.model.AbstractModelObject;
@@ -1003,7 +1003,7 @@ index d978f7c0..09fbda04 100644
          firePropertyChange("enabled", oldIsEnabled, isEnabled());
          firePropertyChange("slotAddress", oldSlotAddress, getSlotAddress());
 diff --git a/src/main/resources/org/openpnp/machine/photon/calibration/PocketCalibrator-default-pipeline.xml b/src/main/resources/org/openpnp/machine/photon/calibration/PocketCalibrator-default-pipeline.xml
-index c7b6c650..9ea712c4 100644
+index c7b6c65038..9ea712c4ad 100644
 --- a/src/main/resources/org/openpnp/machine/photon/calibration/PocketCalibrator-default-pipeline.xml
 +++ b/src/main/resources/org/openpnp/machine/photon/calibration/PocketCalibrator-default-pipeline.xml
 @@ -1,36 +1,12 @@
@@ -1054,5 +1054,5 @@ index c7b6c650..9ea712c4 100644
 +   </stages>
  </cv-pipeline>
 -- 
-2.34.1
+2.43.0
 

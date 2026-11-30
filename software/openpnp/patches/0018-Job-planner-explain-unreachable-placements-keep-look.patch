@@ -1,0 +1,123 @@
+From e127f5119ef2abbddcb2abb159bb68a7a4a679ce Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 30 Nov 2026 08:08:25 +0000
+Subject: [PATCH 18/18] Job planner: explain unreachable placements, keep
+ looking after an out-of-reach tip
+
+Builds on the nozzle-reach filter (#2001):
+- When nothing can be planned, report per placement and per nozzle why
+  (no compatible tip, pick or place location out of reach) instead of
+  "Planner failed to plan any placements. Please contact support."
+- planWithNozzleTipChange() gave up on a nozzle as soon as the first
+  tip-compatible placement was out of its reach; it now keeps looking at
+  the other placements.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_011NiShcAfGsGvUAtrDHrphv
+---
+ .../reference/ReferencePnpJobProcessor.java   | 75 ++++++++++++++++++-
+ 1 file changed, 73 insertions(+), 2 deletions(-)
+
+diff --git a/src/main/java/org/openpnp/machine/reference/ReferencePnpJobProcessor.java b/src/main/java/org/openpnp/machine/reference/ReferencePnpJobProcessor.java
+index 0558ff25ff..246c2f6474 100644
+--- a/src/main/java/org/openpnp/machine/reference/ReferencePnpJobProcessor.java
++++ b/src/main/java/org/openpnp/machine/reference/ReferencePnpJobProcessor.java
+@@ -629,6 +629,71 @@ public class ReferencePnpJobProcessor extends AbstractPnpJobProcessor {
+         }
+     }
+ 
++    /**
++     * Explains why the planner could not plan any of the given placements, nozzle by nozzle: no
++     * compatible nozzle tip, or the pick or place location outside the nozzle's reach (soft limits).
++     * Replaces the generic "Planner failed to plan any placements" message, which gave the user
++     * nothing to act on when, e.g., a board or feeder sits outside the reach of every nozzle.
++     */
++    protected String describeUnplannablePlacements(List<JobPlacement> unplanned) {
++        StringBuilder sb = new StringBuilder("The planner could not plan any of the remaining placements.");
++        int shown = 0;
++        for (JobPlacement jobPlacement : unplanned) {
++            if (shown == 3) {
++                sb.append("\n(").append(unplanned.size() - shown).append(" more not shown.)");
++                break;
++            }
++            Placement placement = jobPlacement.getPlacement();
++            Part part = placement.getPart();
++            if (part == null || part.getPackage() == null) {
++                continue;
++            }
++            Location pickLocation = jobPlacement.getPlannedPickLocation();
++            Location placeLocation = Utils2D.calculateBoardPlacementLocation(
++                    jobPlacement.getBoardLocation(), placement.getLocation());
++            List<String> reasons = new ArrayList<>();
++            for (Nozzle nozzle : head.getNozzles()) {
++                boolean tipOk = part.getPackage().getCompatibleNozzleTips().stream()
++                        .anyMatch(nt -> nozzle.getCompatibleNozzleTips().contains(nt));
++                if (!tipOk) {
++                    reasons.add(nozzle.getName() + " has no compatible nozzle tip");
++                    continue;
++                }
++                try {
++                    if (pickLocation != null && !nozzle.isReachable(pickLocation)) {
++                        reasons.add(nozzle.getName() + " cannot reach the pick location "
++                                + formatXY(pickLocation));
++                    }
++                    else if (!nozzle.isReachable(placeLocation)) {
++                        reasons.add(nozzle.getName() + " cannot reach the place location "
++                                + formatXY(placeLocation));
++                    }
++                }
++                catch (Exception e) {
++                    reasons.add(nozzle.getName() + ": reach check failed (" + e.getMessage() + ")");
++                }
++            }
++            if (!reasons.isEmpty()) {
++                sb.append("\n").append(placement.getId()).append(" (").append(part.getId())
++                  .append(", board ").append(jobPlacement.getBoardId()).append("): ")
++                  .append(String.join("; ", reasons)).append(".");
++                shown++;
++            }
++        }
++        if (shown == 0) {
++            sb.append(" Please contact support.");
++        }
++        else {
++            sb.append("\nMove the board or feeder within reach, or check the X/Y soft limits.");
++        }
++        return sb.toString();
++    }
++
++    private static String formatXY(Location location) {
++        Location mm = location.convertToUnits(LengthUnit.Millimeters);
++        return String.format("(%.2f, %.2f mm)", mm.getX(), mm.getY());
++    }
++
+     protected class Plan implements Step {
+         public Step step() throws JobProcessorException {
+             fireTextStatus("Planning placements.");
+@@ -660,7 +725,7 @@ public class ReferencePnpJobProcessor extends AbstractPnpJobProcessor {
+             Configuration.get().getBus().post(new PnpJobPlanner.PlannerStepResults(plannedPlacements,duration)); // for the unit test monitoring
+ 
+             if (plannedPlacements.isEmpty()) {
+-                throw new JobProcessorException(planner, "Planner failed to plan any placements. Please contact support.");
++                throw new JobProcessorException(planner, describeUnplannablePlacements(plannedJobPlacements));
+             }
+ 
+             for (PlannedPlacement plannedPlacement : plannedPlacements) {
+@@ -3070,7 +3135,13 @@ public class ReferencePnpJobProcessor extends AbstractPnpJobProcessor {
+                         .collect(Collectors.toList());
+                 if (!goodNozzleTips.isEmpty()) {
+                     // plan again with the selected nozzle tip using the same strategy as without nozzle tip change
+-                    return planWithoutNozzleTipChange(nozzle, goodNozzleTips.get(0), plannerState);
++                    PlannedPlacement plannedPlacement =
++                            planWithoutNozzleTipChange(nozzle, goodNozzleTips.get(0), plannerState);
++                    if (plannedPlacement != null) {
++                        return plannedPlacement;
++                    }
++                    // Nothing this nozzle can reach with that tip: keep looking at the other
++                    // placements (and their tips) instead of giving up on the nozzle.
+                 }
+             }
+             return null;
+-- 
+2.43.0
+

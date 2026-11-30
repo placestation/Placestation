@@ -1,7 +1,7 @@
-From 869426c49c0c31b5367f0847a700c6e2d102aa14 Mon Sep 17 00:00:00 2001
+From fabc100969bd19b8029ae4208dbb648ea60d1009 Mon Sep 17 00:00:00 2001
 From: Vishal Tejwani <placestation@zohomail.in>
 Date: Sun, 29 Nov 2026 19:20:18 +0000
-Subject: [PATCH 15/17] OpenPnpCaptureCamera: fix native crashes on stream
+Subject: [PATCH 15/18] OpenPnpCaptureCamera: fix native crashes on stream
  reopen/close
 
 Property holders kept calling into closed streams (and a released
@@ -22,10 +22,10 @@ Claude-Session: https://claude.ai/code/session_011NiShcAfGsGvUAtrDHrphv
  1 file changed, 92 insertions(+), 32 deletions(-)
 
 diff --git a/src/main/java/org/openpnp/machine/reference/camera/OpenPnpCaptureCamera.java b/src/main/java/org/openpnp/machine/reference/camera/OpenPnpCaptureCamera.java
-index 1dd8266a..736a1500 100644
+index 780cb6bc82..205f49a70f 100644
 --- a/src/main/java/org/openpnp/machine/reference/camera/OpenPnpCaptureCamera.java
 +++ b/src/main/java/org/openpnp/machine/reference/camera/OpenPnpCaptureCamera.java
-@@ -39,6 +39,14 @@ import org.simpleframework.xml.Element;
+@@ -41,6 +41,14 @@ import org.simpleframework.xml.Element;
  import org.simpleframework.xml.core.Commit;
  
  public class OpenPnpCaptureCamera extends ReferenceCamera implements Runnable {
@@ -40,7 +40,7 @@ index 1dd8266a..736a1500 100644
      private OpenPnpCapture capture = new OpenPnpCapture();
  
      private CaptureDevice device;
-@@ -108,14 +116,20 @@ public class OpenPnpCaptureCamera extends ReferenceCamera implements Runnable {
+@@ -110,14 +118,20 @@ public class OpenPnpCaptureCamera extends ReferenceCamera implements Runnable {
               * which can happen, if you disconnect the USB port and then try to capture from a pipeline.  
               */
              long timeout = System.currentTimeMillis()+500;
@@ -64,7 +64,7 @@ index 1dd8266a..736a1500 100644
          }
          catch (Exception e) {
              return null;
-@@ -131,7 +145,9 @@ public class OpenPnpCaptureCamera extends ReferenceCamera implements Runnable {
+@@ -133,7 +147,9 @@ public class OpenPnpCaptureCamera extends ReferenceCamera implements Runnable {
      @Override
      public synchronized boolean hasNewFrame() {
          if (isOpen()) {
@@ -75,7 +75,7 @@ index 1dd8266a..736a1500 100644
          }        
          return false;
      }
-@@ -140,16 +156,7 @@ public class OpenPnpCaptureCamera extends ReferenceCamera implements Runnable {
+@@ -142,16 +158,7 @@ public class OpenPnpCaptureCamera extends ReferenceCamera implements Runnable {
      public synchronized void open() throws Exception {
          stop();
  
@@ -93,7 +93,7 @@ index 1dd8266a..736a1500 100644
  
          clearCalibrationCache();
          
-@@ -200,7 +207,9 @@ public class OpenPnpCaptureCamera extends ReferenceCamera implements Runnable {
+@@ -202,7 +209,9 @@ public class OpenPnpCaptureCamera extends ReferenceCamera implements Runnable {
              width = null;
              height = null;
  
@@ -104,7 +104,7 @@ index 1dd8266a..736a1500 100644
              setPropertiesStream(stream);
          }
          catch (Exception e) {
-@@ -225,10 +234,16 @@ public class OpenPnpCaptureCamera extends ReferenceCamera implements Runnable {
+@@ -227,10 +236,16 @@ public class OpenPnpCaptureCamera extends ReferenceCamera implements Runnable {
          long t1 = 0;
          int capturedFrames = 0;
          for (int frames = 0; frames < 480; frames++) {
@@ -123,7 +123,7 @@ index 1dd8266a..736a1500 100644
                      capturedFrames++;
                      break;
                  }
-@@ -294,17 +309,39 @@ public class OpenPnpCaptureCamera extends ReferenceCamera implements Runnable {
+@@ -296,17 +311,39 @@ public class OpenPnpCaptureCamera extends ReferenceCamera implements Runnable {
      public synchronized void close() throws IOException {
          super.close();
  
@@ -167,7 +167,7 @@ index 1dd8266a..736a1500 100644
      }
  
      @Override
-@@ -437,7 +474,7 @@ public class OpenPnpCaptureCamera extends ReferenceCamera implements Runnable {
+@@ -439,7 +476,7 @@ public class OpenPnpCaptureCamera extends ReferenceCamera implements Runnable {
          private Boolean auto;
  
          private OpenPnpCaptureCamera camera;
@@ -176,7 +176,7 @@ index 1dd8266a..736a1500 100644
  
          public CapturePropertyHolder(CaptureProperty property) {
              this.property = property;
-@@ -458,7 +495,9 @@ public class OpenPnpCaptureCamera extends ReferenceCamera implements Runnable {
+@@ -460,7 +497,9 @@ public class OpenPnpCaptureCamera extends ReferenceCamera implements Runnable {
          }
  
          public void setStream(CaptureStream stream) {
@@ -187,7 +187,7 @@ index 1dd8266a..736a1500 100644
              if (stream == null) {
                  return;
              }
-@@ -479,7 +518,10 @@ public class OpenPnpCaptureCamera extends ReferenceCamera implements Runnable {
+@@ -481,7 +520,10 @@ public class OpenPnpCaptureCamera extends ReferenceCamera implements Runnable {
  
          public int getMin() {
              try {
@@ -199,7 +199,7 @@ index 1dd8266a..736a1500 100644
                  return limits.getMin();
              }
              catch (Exception e) {
-@@ -489,7 +531,10 @@ public class OpenPnpCaptureCamera extends ReferenceCamera implements Runnable {
+@@ -491,7 +533,10 @@ public class OpenPnpCaptureCamera extends ReferenceCamera implements Runnable {
  
          public int getMax() {
              try {
@@ -211,7 +211,7 @@ index 1dd8266a..736a1500 100644
                  return limits.getMax();
              }
              catch (Exception e) {
-@@ -499,7 +544,10 @@ public class OpenPnpCaptureCamera extends ReferenceCamera implements Runnable {
+@@ -501,7 +546,10 @@ public class OpenPnpCaptureCamera extends ReferenceCamera implements Runnable {
  
          public int getDefault() {
              try {
@@ -223,7 +223,7 @@ index 1dd8266a..736a1500 100644
                  return limits.getDefault();
              }
              catch (Exception e) {
-@@ -510,7 +558,9 @@ public class OpenPnpCaptureCamera extends ReferenceCamera implements Runnable {
+@@ -512,7 +560,9 @@ public class OpenPnpCaptureCamera extends ReferenceCamera implements Runnable {
          public boolean isAuto() {
              try {
                  if (this.auto == null || !this.camera.isFreezeProperties()) {
@@ -234,7 +234,7 @@ index 1dd8266a..736a1500 100644
                  }
                  else {
                      return this.auto;
-@@ -523,7 +573,9 @@ public class OpenPnpCaptureCamera extends ReferenceCamera implements Runnable {
+@@ -525,7 +575,9 @@ public class OpenPnpCaptureCamera extends ReferenceCamera implements Runnable {
  
          public void setAuto(boolean auto) {
              try {
@@ -245,7 +245,7 @@ index 1dd8266a..736a1500 100644
                  this.auto = auto;
                  firePropertyChange("auto", null, auto);
              }
-@@ -533,7 +585,9 @@ public class OpenPnpCaptureCamera extends ReferenceCamera implements Runnable {
+@@ -535,7 +587,9 @@ public class OpenPnpCaptureCamera extends ReferenceCamera implements Runnable {
  
          public void setValue(int value) {
              try {
@@ -256,7 +256,7 @@ index 1dd8266a..736a1500 100644
                  this.value = value;
                  firePropertyChange("value", null, value);
              }
-@@ -544,7 +598,9 @@ public class OpenPnpCaptureCamera extends ReferenceCamera implements Runnable {
+@@ -546,7 +600,9 @@ public class OpenPnpCaptureCamera extends ReferenceCamera implements Runnable {
          public int getValue() {
              try {
                  if (this.value == null || !this.camera.isFreezeProperties()) {
@@ -267,7 +267,7 @@ index 1dd8266a..736a1500 100644
                  }
                  else {
                      return this.value;
-@@ -557,7 +613,9 @@ public class OpenPnpCaptureCamera extends ReferenceCamera implements Runnable {
+@@ -559,7 +615,9 @@ public class OpenPnpCaptureCamera extends ReferenceCamera implements Runnable {
  
          public boolean isSupported() {
              try {
@@ -278,7 +278,7 @@ index 1dd8266a..736a1500 100644
                  return true;
              }
              catch (Exception e) {
-@@ -567,7 +625,9 @@ public class OpenPnpCaptureCamera extends ReferenceCamera implements Runnable {
+@@ -569,7 +627,9 @@ public class OpenPnpCaptureCamera extends ReferenceCamera implements Runnable {
  
          public boolean isAutoSupported() {
              try {
@@ -290,5 +290,5 @@ index 1dd8266a..736a1500 100644
              }
              catch (Exception e) {
 -- 
-2.34.1
+2.43.0
 
