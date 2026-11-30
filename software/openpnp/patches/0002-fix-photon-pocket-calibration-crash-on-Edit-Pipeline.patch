@@ -1,7 +1,7 @@
-From ae8c767f3f460f54a4e1747bdb5ca880aa23e685 Mon Sep 17 00:00:00 2001
+From e773a29a0402ac9cadb3149c223a4a23d24d1b83 Mon Sep 17 00:00:00 2001
 From: Vishal Tejwani <test@Vishals-Macbook.local>
 Date: Sun, 10 May 2026 20:53:25 +0530
-Subject: [PATCH 02/17] fix(photon): pocket calibration crash on Edit Pipeline
+Subject: [PATCH 02/18] fix(photon): pocket calibration crash on Edit Pipeline
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
@@ -19,7 +19,7 @@ Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
  2 files changed, 55 insertions(+), 72 deletions(-)
 
 diff --git a/src/main/java/org/openpnp/machine/photon/calibration/PocketCalibrationPanel.java b/src/main/java/org/openpnp/machine/photon/calibration/PocketCalibrationPanel.java
-index 4cb97cb9..a2f89cf8 100644
+index 4cb97cb927..a2f89cf8f1 100644
 --- a/src/main/java/org/openpnp/machine/photon/calibration/PocketCalibrationPanel.java
 +++ b/src/main/java/org/openpnp/machine/photon/calibration/PocketCalibrationPanel.java
 @@ -9,15 +9,14 @@ import javax.swing.JPanel;
@@ -67,7 +67,7 @@ index 4cb97cb9..a2f89cf8 100644
          }
      };
 diff --git a/src/main/java/org/openpnp/machine/photon/calibration/PocketCalibrator.java b/src/main/java/org/openpnp/machine/photon/calibration/PocketCalibrator.java
-index 5935ca59..6d81b723 100644
+index 5935ca59a8..6d81b72391 100644
 --- a/src/main/java/org/openpnp/machine/photon/calibration/PocketCalibrator.java
 +++ b/src/main/java/org/openpnp/machine/photon/calibration/PocketCalibrator.java
 @@ -3,17 +3,13 @@ package org.openpnp.machine.photon.calibration;
@@ -215,5 +215,5 @@ index 5935ca59..6d81b723 100644
  
      /**
 -- 
-2.34.1
+2.43.0
 

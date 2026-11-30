@@ -1,7 +1,7 @@
-From 00053e3308161c98d5c1c1fa0b75eb3fd54b10d5 Mon Sep 17 00:00:00 2001
+From 8e9f92509f1edf771009a814df92fecdad6b15b8 Mon Sep 17 00:00:00 2001
 From: Vishal Tejwani <placestation@zohomail.in>
 Date: Sun, 29 Nov 2026 14:23:44 +0000
-Subject: [PATCH 13/17] tools/openpnp-mcp: call Headers methods through the
+Subject: [PATCH 13/18] tools/openpnp-mcp: call Headers methods through the
  public class (Java 17 UnmodifiableHeaders)
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
@@ -11,7 +11,7 @@ Claude-Session: https://claude.ai/code/session_011NiShcAfGsGvUAtrDHrphv
  1 file changed, 3 insertions(+), 3 deletions(-)
 
 diff --git a/tools/openpnp-mcp/openpnp2-mcp/bridge.py b/tools/openpnp-mcp/openpnp2-mcp/bridge.py
-index 7bb85cd1..cbca9213 100644
+index 7bb85cd1b6..cbca92135d 100644
 --- a/tools/openpnp-mcp/openpnp2-mcp/bridge.py
 +++ b/tools/openpnp-mcp/openpnp2-mcp/bridge.py
 @@ -20,7 +20,7 @@ from java.util.concurrent import Executors, Callable
@@ -42,5 +42,5 @@ index 7bb85cd1..cbca9213 100644
              os_ = HttpExchange.getResponseBody(ex)
              OutputStream.write(os_, body)
 -- 
-2.34.1
+2.43.0
 

@@ -1,7 +1,7 @@
-From d6449e645036eeb93ba95b921951eb7792b36059 Mon Sep 17 00:00:00 2001
+From 00a5f5f05d052af40eab1f3c941283ac1aa55828 Mon Sep 17 00:00:00 2001
 From: Vishal Tejwani <placestation@zohomail.in>
 Date: Sat, 28 Nov 2026 19:51:15 +0000
-Subject: [PATCH 05/17] photonfeeder: tests for Feed After Pick
+Subject: [PATCH 05/18] photonfeeder: tests for Feed After Pick
 
 Covers: off by default, pre-feed then status-only feed, take-back-part
 blocked while pre-fed, SkipNext consumed together with the pre-feed, and
@@ -14,7 +14,7 @@ Claude-Session: https://claude.ai/code/session_011NiShcAfGsGvUAtrDHrphv
  1 file changed, 87 insertions(+)
 
 diff --git a/src/test/java/org/openpnp/machine/photon/PhotonFeederTest.java b/src/test/java/org/openpnp/machine/photon/PhotonFeederTest.java
-index e69d9909..02d445dc 100644
+index c994883fdb..290ff49fb0 100644
 --- a/src/test/java/org/openpnp/machine/photon/PhotonFeederTest.java
 +++ b/src/test/java/org/openpnp/machine/photon/PhotonFeederTest.java
 @@ -16,6 +16,7 @@ import org.openpnp.machine.photon.sheets.GlobalConfigPropertySheet;
@@ -25,7 +25,7 @@ index e69d9909..02d445dc 100644
  import org.openpnp.spi.Actuator;
  import org.openpnp.spi.Machine;
  import org.openpnp.spi.Nozzle;
-@@ -617,6 +618,92 @@ public class PhotonFeederTest {
+@@ -631,6 +632,92 @@ public class PhotonFeederTest {
          bus.verifyInMockedOrder();
      }
  
@@ -119,5 +119,5 @@ index e69d9909..02d445dc 100644
      public void feedInitializesIfUninitializedErrorIsReturned() throws Exception {
          feeder.setHardwareId(hardwareId);
 -- 
-2.34.1
+2.43.0
 

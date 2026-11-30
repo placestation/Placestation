@@ -1,7 +1,7 @@
-From 0a8631dc316d950c8cdee5a7777d0a5b2b02356e Mon Sep 17 00:00:00 2001
+From fd33c8ec3cc27a78e2d7b2085ac8a90b55bf3af2 Mon Sep 17 00:00:00 2001
 From: Vishal Tejwani <placestation@zohomail.in>
 Date: Sat, 28 Nov 2026 20:36:20 +0000
-Subject: [PATCH 08/17] tools/openpnp-mcp: load the bridge as its own module so
+Subject: [PATCH 08/18] tools/openpnp-mcp: load the bridge as its own module so
  later scripts cannot break it
 
 Also catch Java exceptions in the bridge so errors return a reply instead of hanging.
@@ -16,7 +16,7 @@ Claude-Session: https://claude.ai/code/session_011NiShcAfGsGvUAtrDHrphv
  create mode 100644 tools/openpnp-mcp/openpnp2-mcp/bridge.py
 
 diff --git a/tools/openpnp-mcp/README.md b/tools/openpnp-mcp/README.md
-index 94cf4e11..408b7bb0 100644
+index 94cf4e119c..408b7bb0ca 100644
 --- a/tools/openpnp-mcp/README.md
 +++ b/tools/openpnp-mcp/README.md
 @@ -6,7 +6,7 @@ OpenPnP Java API.
@@ -39,7 +39,7 @@ index 94cf4e11..408b7bb0 100644
  ```json
 diff --git a/tools/openpnp-mcp/openpnp2-mcp/bridge.py b/tools/openpnp-mcp/openpnp2-mcp/bridge.py
 new file mode 100644
-index 00000000..4fc63086
+index 0000000000..4fc630862a
 --- /dev/null
 +++ b/tools/openpnp-mcp/openpnp2-mcp/bridge.py
 @@ -0,0 +1,267 @@
@@ -311,7 +311,7 @@ index 00000000..4fc63086
 +    except Exception as e:
 +        Logger.error("PlaceStation MCP bridge failed to start: " + str(e))
 diff --git a/tools/openpnp-mcp/openpnp2-scripts/Events/Startup.py b/tools/openpnp-mcp/openpnp2-scripts/Events/Startup.py
-index 4fc63086..dfc9188d 100644
+index 4fc630862a..dfc9188d03 100644
 --- a/tools/openpnp-mcp/openpnp2-scripts/Events/Startup.py
 +++ b/tools/openpnp-mcp/openpnp2-scripts/Events/Startup.py
 @@ -1,267 +1,12 @@
@@ -593,5 +593,5 @@ index 4fc63086..dfc9188d 100644
 +sys.modules["placestation_mcp_bridge"] = _mod
 +exec(compile(open(_p).read(), _p, "exec"), _mod.__dict__)
 -- 
-2.34.1
+2.43.0
 

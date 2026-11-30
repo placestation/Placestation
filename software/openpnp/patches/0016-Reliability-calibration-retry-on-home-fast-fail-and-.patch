@@ -1,7 +1,7 @@
-From b579bf9784bc2854304f6b58a8ea4250577cf94f Mon Sep 17 00:00:00 2001
+From f97ed08cffc14082ae2e83387ed210caf285fd9f Mon Sep 17 00:00:00 2001
 From: Vishal Tejwani <placestation@zohomail.in>
 Date: Sun, 29 Nov 2026 22:10:53 +0000
-Subject: [PATCH 16/17] Reliability: calibration retry on home, fast-fail and
+Subject: [PATCH 16/18] Reliability: calibration retry on home, fast-fail and
  reconnect on serial loss, lost-step guard
 
 - ReferenceNozzle.home(): retry a failed nozzle tip calibration once before
@@ -25,7 +25,7 @@ Claude-Session: https://claude.ai/code/session_011NiShcAfGsGvUAtrDHrphv
  4 files changed, 130 insertions(+), 7 deletions(-)
 
 diff --git a/src/main/java/org/openpnp/machine/reference/ReferenceNozzle.java b/src/main/java/org/openpnp/machine/reference/ReferenceNozzle.java
-index 2ccaffd3..2da66253 100644
+index 272ea5cf52..9edae0ff2b 100644
 --- a/src/main/java/org/openpnp/machine/reference/ReferenceNozzle.java
 +++ b/src/main/java/org/openpnp/machine/reference/ReferenceNozzle.java
 @@ -576,7 +576,16 @@ public class ReferenceNozzle extends AbstractNozzle implements HeadMountable {
@@ -47,7 +47,7 @@ index 2ccaffd3..2da66253 100644
                          catch (Exception e) {
                              if (calibrationNozzleTip.getCalibration().isFailHoming()) {
 diff --git a/src/main/java/org/openpnp/machine/reference/ReferencePnpJobProcessor.java b/src/main/java/org/openpnp/machine/reference/ReferencePnpJobProcessor.java
-index 4daac156..60d06e33 100644
+index e8ab49f0f9..0558ff25ff 100644
 --- a/src/main/java/org/openpnp/machine/reference/ReferencePnpJobProcessor.java
 +++ b/src/main/java/org/openpnp/machine/reference/ReferencePnpJobProcessor.java
 @@ -149,6 +149,21 @@ public class ReferencePnpJobProcessor extends AbstractPnpJobProcessor {
@@ -148,7 +148,7 @@ index 4daac156..60d06e33 100644
          public Step step() throws JobProcessorException {
              fireTextStatus("Cleaning up.");
 diff --git a/src/main/java/org/openpnp/machine/reference/driver/GcodeAsyncDriver.java b/src/main/java/org/openpnp/machine/reference/driver/GcodeAsyncDriver.java
-index 94e72ca4..24b14aef 100644
+index 94e72ca486..24b14aefd1 100644
 --- a/src/main/java/org/openpnp/machine/reference/driver/GcodeAsyncDriver.java
 +++ b/src/main/java/org/openpnp/machine/reference/driver/GcodeAsyncDriver.java
 @@ -283,6 +283,10 @@ public class GcodeAsyncDriver extends GcodeDriver {
@@ -173,7 +173,7 @@ index 94e72ca4..24b14aef 100644
              }
              catch (InterruptedException e) {
 diff --git a/src/main/java/org/openpnp/machine/reference/driver/GcodeDriver.java b/src/main/java/org/openpnp/machine/reference/driver/GcodeDriver.java
-index 1d3becad..f0825c8b 100644
+index bede5e051a..1d49b6f633 100644
 --- a/src/main/java/org/openpnp/machine/reference/driver/GcodeDriver.java
 +++ b/src/main/java/org/openpnp/machine/reference/driver/GcodeDriver.java
 @@ -548,6 +548,13 @@ public class GcodeDriver extends AbstractReferenceDriver implements Named {
@@ -243,5 +243,5 @@ index 1d3becad..f0825c8b 100644
                      }
                  }
 -- 
-2.34.1
+2.43.0
 

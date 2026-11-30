@@ -1,6 +1,6 @@
 # OpenPnP for PlaceStation
 
-PlaceStation runs OpenPnP 2.7 on the `press-play-walk-away` (PPWA) branch by Jorropo, plus the PlaceStation changes in this folder.
+PlaceStation runs **official OpenPnP** (branch `test`, which now includes Jorropo's Press Play Walk Away and the nozzle-reach planner) plus the PlaceStation changes in this folder.
 
 | Folder | What it is | License |
 |---|---|---|
@@ -12,15 +12,18 @@ PlaceStation runs OpenPnP 2.7 on the `press-play-walk-away` (PPWA) branch by Jor
 
 ## Base
 
-- OpenPnP: https://github.com/openpnp/openpnp (GPLv3)
-- Jorropo's `press-play-walk-away` branch, commit `e359ded4`: https://github.com/Jorropo/openpnp/tree/press-play-walk-away
+- OpenPnP: https://github.com/openpnp/openpnp (GPLv3), branch `test` at commit `ddb568e8` (20 Nov 2026)
+- That commit already includes:
+  - Jorropo's Press Play Walk Away: closed-loop pick offset correction for Photon and push-pull feeders.
+  - Derek Konigsberg's nozzle reach (PR #2001): the planner only gives a placement to a nozzle that can reach both the pick and the place location.
+- Earlier versions of these patches were based on Jorropo's fork (`e359ded4`). The rebase onto official `test` only needed one conflict resolved: Photon feeder messages moved into translations.
 
 ## Applying the patches
 
 ```sh
-git clone https://github.com/Jorropo/openpnp.git
+git clone --branch test https://github.com/openpnp/openpnp.git
 cd openpnp
-git checkout e359ded4
+git checkout ddb568e8
 git am /path/to/Placestation/software/openpnp/patches/*.patch
 mvn package -DskipTests
 ./openpnp.sh
@@ -38,6 +41,7 @@ mvn package -DskipTests
 | 0015 | `OpenPnpCaptureCamera`: fixes native crashes (SIGSEGV in `libopenpnp-capture`) when a camera stream is reopened or closed while the settings UI reads camera properties |
 | 0016 | Reliability: nozzle tip calibration retried once during homing; a lost serial link is detected within 0.25 s instead of freezing OpenPnP for 30–60 s, and switching the machine off/on reconnects; optional **lost-step guard** during jobs |
 | 0017 | Visual homing verifies itself after the reset and redoes it once if the fiducial is more than 0.25 mm off |
+| 0018 | Job planner, building on nozzle reach: if nothing can be planned, it says per placement and per nozzle why (no compatible tip, or pick/place location out of reach) instead of "Planner failed to plan any placements. Please contact support."; and a nozzle no longer gives up when the first tip-compatible placement is out of its reach |
 
 ## Lost-step guard (job processor)
 

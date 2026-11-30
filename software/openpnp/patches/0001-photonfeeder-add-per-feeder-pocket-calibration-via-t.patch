@@ -1,7 +1,7 @@
-From 21f2310aa047f065c2919f60c8550ec53afd0e21 Mon Sep 17 00:00:00 2001
+From d6db881191cc53a224fcfd9b9be1e5c23e9c188b Mon Sep 17 00:00:00 2001
 From: Vishal Tejwani <test@Vishals-Macbook.local>
 Date: Sun, 10 May 2026 20:30:43 +0530
-Subject: [PATCH 01/17] photonfeeder: add per-feeder pocket calibration via top
+Subject: [PATCH 01/18] photonfeeder: add per-feeder pocket calibration via top
  camera vision
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
@@ -36,10 +36,10 @@ Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
  create mode 100644 src/main/resources/org/openpnp/machine/photon/calibration/PocketCalibrator-default-pipeline.xml
 
 diff --git a/src/main/java/org/openpnp/machine/photon/PhotonFeeder.java b/src/main/java/org/openpnp/machine/photon/PhotonFeeder.java
-index 8265c64b..cd7884e8 100644
+index 0ecabf2dc6..94b8a6bef4 100644
 --- a/src/main/java/org/openpnp/machine/photon/PhotonFeeder.java
 +++ b/src/main/java/org/openpnp/machine/photon/PhotonFeeder.java
-@@ -47,6 +47,7 @@ import org.openpnp.spi.PickOffsetCorrectableFeeder;
+@@ -46,6 +46,7 @@ import org.openpnp.spi.PickOffsetCorrectableFeeder;
  import org.openpnp.spi.PropertySheetHolder;
  import org.openpnp.util.MovableUtils;
  import org.pmw.tinylog.Logger;
@@ -47,7 +47,7 @@ index 8265c64b..cd7884e8 100644
  import org.simpleframework.xml.Attribute;
  import org.simpleframework.xml.Element;
  
-@@ -72,6 +73,9 @@ public class PhotonFeeder extends ReferenceFeeder implements PickOffsetCorrectab
+@@ -71,6 +72,9 @@ public class PhotonFeeder extends ReferenceFeeder implements PickOffsetCorrectab
      @Element(required = false)
      private PickOffsetCorrection.Nudging pickOffsetCorrection = new PickOffsetCorrection.Nudging();
  
@@ -57,7 +57,7 @@ index 8265c64b..cd7884e8 100644
      private static PhotonBusInterface photonBus;
  
      @Attribute(required = false)
-@@ -173,6 +177,16 @@ public class PhotonFeeder extends ReferenceFeeder implements PickOffsetCorrectab
+@@ -172,6 +176,16 @@ public class PhotonFeeder extends ReferenceFeeder implements PickOffsetCorrectab
          pickOffsetCorrection.reset();
      }
  
@@ -76,7 +76,7 @@ index 8265c64b..cd7884e8 100644
      }
 diff --git a/src/main/java/org/openpnp/machine/photon/calibration/PocketCalibrationPanel.java b/src/main/java/org/openpnp/machine/photon/calibration/PocketCalibrationPanel.java
 new file mode 100644
-index 00000000..4cb97cb9
+index 0000000000..4cb97cb927
 --- /dev/null
 +++ b/src/main/java/org/openpnp/machine/photon/calibration/PocketCalibrationPanel.java
 @@ -0,0 +1,171 @@
@@ -253,7 +253,7 @@ index 00000000..4cb97cb9
 +}
 diff --git a/src/main/java/org/openpnp/machine/photon/calibration/PocketCalibrator.java b/src/main/java/org/openpnp/machine/photon/calibration/PocketCalibrator.java
 new file mode 100644
-index 00000000..5935ca59
+index 0000000000..5935ca59a8
 --- /dev/null
 +++ b/src/main/java/org/openpnp/machine/photon/calibration/PocketCalibrator.java
 @@ -0,0 +1,244 @@
@@ -502,7 +502,7 @@ index 00000000..5935ca59
 +    }
 +}
 diff --git a/src/main/java/org/openpnp/machine/photon/sheets/gui/FeederConfigurationWizard.java b/src/main/java/org/openpnp/machine/photon/sheets/gui/FeederConfigurationWizard.java
-index a8f36d40..61dba845 100644
+index a0a2e3113f..cbad5ca702 100644
 --- a/src/main/java/org/openpnp/machine/photon/sheets/gui/FeederConfigurationWizard.java
 +++ b/src/main/java/org/openpnp/machine/photon/sheets/gui/FeederConfigurationWizard.java
 @@ -27,6 +27,7 @@ import org.openpnp.gui.support.LengthConverter;
@@ -513,7 +513,7 @@ index a8f36d40..61dba845 100644
  import org.openpnp.model.Configuration;
  import org.openpnp.model.Part;
  import org.openpnp.util.UiUtils;
-@@ -262,6 +263,8 @@ public class FeederConfigurationWizard extends AbstractConfigurationWizard {
+@@ -283,6 +284,8 @@ public class FeederConfigurationWizard extends AbstractConfigurationWizard {
  		moveWhileFeedingCheckBox = new JCheckBox();
  		locationPanel.add(moveWhileFeedingCheckBox, "4, 8, left, default"); //$NON-NLS-1$
  		moveWhileFeedingCheckBox.setToolTipText(Translations.getString("FeederConfigurationWizard.LocationPanel.moveWhileFeedingLabel.toolTipText"));
@@ -524,7 +524,7 @@ index a8f36d40..61dba845 100644
  	AutoBinding<PhotonFeeder, Object, SlotProxy, Object> binding;
 diff --git a/src/main/resources/org/openpnp/machine/photon/calibration/PocketCalibrator-default-pipeline.xml b/src/main/resources/org/openpnp/machine/photon/calibration/PocketCalibrator-default-pipeline.xml
 new file mode 100644
-index 00000000..c7b6c650
+index 0000000000..c7b6c65038
 --- /dev/null
 +++ b/src/main/resources/org/openpnp/machine/photon/calibration/PocketCalibrator-default-pipeline.xml
 @@ -0,0 +1,36 @@
@@ -565,5 +565,5 @@ index 00000000..c7b6c650
 +  </stages>
 +</cv-pipeline>
 -- 
-2.34.1
+2.43.0
 

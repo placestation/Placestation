@@ -1,7 +1,7 @@
-From 37e2ca81cb4125807b71ab1436dc12d8d4edbe7a Mon Sep 17 00:00:00 2001
+From ad52a54fbc7f513725a4830e6f09b1259db4ac73 Mon Sep 17 00:00:00 2001
 From: Vishal Tejwani <placestation@zohomail.in>
 Date: Sat, 28 Nov 2026 20:52:15 +0000
-Subject: [PATCH 09/17] tools/openpnp-mcp: job phase timing
+Subject: [PATCH 09/18] tools/openpnp-mcp: job phase timing
  (feed/pick/align/place) from job status messages
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
@@ -16,47 +16,48 @@ diff --git a/tools/openpnp-mcp/__pycache__/openpnp_mcp.cpython-310.pyc b/tools/o
 index 3e4391722a9e348f6bdfafc9013f4d45c72c322f..2fa241ece26f2542d0d1c71998424345d864e688 100644
 GIT binary patch
 delta 1490
-zcmYk6e`s4(6vy99`pcy4+O18R)~>hBuV$uMHrKkYcB`wK-P~qjgF*cxK67u9*Cy}9
-z`(8ShY|FF*|L_Nvi<@AC^$(>J3QABxnE2QJ87Tf>V&*{T-wFf4e<t;u7aRBBecrj>
-zbIv{Yo_l$>=KnkwH99(63Orkf-AliXD#|7f9)EVgU<O{Z$FUkMk&~<InKBEp@HJ&&
-znD?<!O-VVqk44xX_LN3|QQ%m`0ct;sHPpHfx%WRUUU9H}l_rQAVEY?!n7xNR4LneB
-zg6~N--teJ10W+7Ke2_f@^8djH?Si}6q`jOWcBqk5FN~@6Y3rP-G{fYSJ==)Gh-rJ4
-zVRpC?i`hp|Wiu7m!U%gVP1w;1z%0DaSDXuec8nc|UIf?+Y!1Fb9%3h!9Pbg)#)B&g
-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
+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
+EfByZSX8-^I
 
 delta 1011
-zcmY+BUr19?9LMkP-l@~&9OmYxmYdVLYied{{wvLY<%<Lb!CsblmM;Hnotc^|G*YO9
-zOnxsFi=Y^#P%k$ELF!Q`O0hq}UJ82YsR)9K9@hD7G3s2-=l;(3`}_UQx#xa4v3#sD
-zke!_+iP76^7{20?q))W?cNoQ@UChvTSgH&|&(g!88K0H8{L*Q~XJh5e%~U@KRtWBi
-z$U-e(l_@pp5v%@c)e)KPjp#&PA*)H{QMH@x6ReFW!Yg9?Qy!^xiO#!Nz1Vj~@$F^}
-zDLc6ZB_$gqc_5M|+7z?KR32qCCED0ob1IjrTS#TCkxY++9UKI9NX#}d+arpngdJub
-zbCSo&I$4)^m-@;qtb17IKYgW_C6JhWJTcWHT9^F8h<%1kwCDC@pQ1aH1x&!X7RoJ@
-zA*e0pWdoeYJ7xz=<8!ka7``)C0cwgR3=qbd{Eo&cQRCmtkR&ySw~3fL31Th9bd&uf
-z!~80RX#;_CW8=JzyddEk{>txz+j!LKhDkhYbwCu+x?u>BIZl|sQCnyEoCsB!*OPKx
-zU>W!V#q^(f4&j!-0&d$}>2wqxMx{VCU7|2?k{OC-v9-WnAEq!-_<$m+j-`!zM*@TM
-zA`F=XOkfmGQ9MgFLN2&~uV_mJMxC}^+zX}&s+uHRAY4Sd<D~e6DMynb(VBcU6W1Ib
-ztSIpqG)j6xc&aUyL;%*Xvh<_-hEQVQ<u~b_7UY3oD0!&=Kj{(Hm5ss+yjRu@kMVO^
-zd-{E9RgHF2UdB-W7#s0LvDeiCTiU#<1}v+>omOhAYg8qcaV8WP<G}&GiZ9EZ<~LMG
-zKDP?^qqFfipF+jmlD<XaCU&_!@C@&|n`|G15Yv0Tqy7FduUA$2INeH*>cVesn;~(R
-z+f?%&&8i1pVNh*QISELJ5>^PW3G0N!7Sxt+;9J!NL-<>Cb5=M@^s-Le@ea_%<+x5U
-UfgHEU>0fhq>J`0BZ^;t+AId`j8~^|S
+zcmY+BOK1~e5XWbB(>85v8lp*)`bwI1yIb2@wN-0<)V{QrA}9#C#NxMUV;_lMs;x$;
+zVg(<dmbs`z1f}=@y{rfY(W9XFz$f&g;Kh?72r3>Tvyq?+`(t+g^PidT+b_Fr?Py4r
+zmzMzm^lfkrpV9z6@yEZ98vr^0ApIR@8Zy{Bb8~3Q3<xa&an%fpI-v_AfkGGc2^1@`
+zN?bLoL_;B)*O-leb4^)Atjs#%s<~J+7wXupi&Y5}tFvlcHJ6Ar1&y;UcITy{H39J{
+z)m$dl7UcX0F3LB^b6vJ5uA0lm`a&I7wApP!Vnd;p-R+ze8?&X+u-G(+V)G!1ErTdJ
+zvTC$iY!#i;5RHf~(LD{(8nf0fdWIGG)2ulG2twIuzs5GJTlwLpepe}lyuIan_|6mn
+z@Sv1d+Phf6ly!blIpQI@;tS(pdgSw=ptrt8Bun*Y5HmDY*|~la01_`t0E`N`1ps7(
+zQ33$-j){ShVR@RvqP@ujW8<=gwG`tF{i^K8%d|b9;{@#wgmIQA@WPd5ah!3GMuS~-
+z(*R&7vXwLE0N@tNvmEn(mKBUk0C1Mx2eo2eMP^8?GCapQv^SaJ=ooFR3bkf9w2e17
+zV)uN}cx)s&c#===u}|+tH!jJQDQ@(lhVr&GQ{{G8kC*qM=ODW#7)KaKDHPs~muWKG
+z=CWI}Zj{o4aFpt+qb`e!?lJCL=c}`b52&H$qke(MVoYAN$ERd6mCi5q|B>!cOYJB=
+zp=-50c$Yrcb`)RdR!tQ0EGiiq7!xDrEcI#a_{ut|HKTtH01m6Go0<)EzGPoIIVMwk
+z<s3b&i}+r%k#!m1pEY|dmy?sE>g~m^IQf#g^(a21t9o1T125%_#YP7bW3iZ__DjB%
+zUPGgAdeCLx<$LzLBcBn)XOuG58j=&lm}T5%JZC&+*dw^Dd_ivv4TtErp;4qhQteb6
+e=*0!-$SFC8>Om#vSBk%S7dlmE(CIHjNA3^GLjW8A
 
 diff --git a/tools/openpnp-mcp/openpnp2-mcp/bridge.py b/tools/openpnp-mcp/openpnp2-mcp/bridge.py
-index 4fc63086..a217c218 100644
+index 4fc630862a..a217c218ad 100644
 --- a/tools/openpnp-mcp/openpnp2-mcp/bridge.py
 +++ b/tools/openpnp-mcp/openpnp2-mcp/bridge.py
 @@ -200,6 +200,59 @@ def run_pipeline(req):
@@ -134,7 +135,7 @@ index 4fc63086..a217c218 100644
                      body = json.dumps({"ok": True, "armed_seconds_left": armed_seconds_left()})
                  else:
 diff --git a/tools/openpnp-mcp/openpnp_mcp.py b/tools/openpnp-mcp/openpnp_mcp.py
-index 27aab1f8..4e049d02 100644
+index 27aab1f80a..4e049d02bd 100644
 --- a/tools/openpnp-mcp/openpnp_mcp.py
 +++ b/tools/openpnp-mcp/openpnp_mcp.py
 @@ -93,6 +93,12 @@ def t_gcode(a):
@@ -160,5 +161,5 @@ index 27aab1f8..4e049d02 100644
      "openpnp_read_file": (t_read_file, "Read a file under ~/.openpnp2 (relative path, e.g. machine.xml, vision-settings.xml, log/OpenPnP.log) or ~/openpnp (source). Optional grep regex with context lines; offset/max_chars to page.",
                            {"path": {"type": "string"}, "grep": {"type": "string"}, "context": {"type": "integer"},
 -- 
-2.34.1
+2.43.0
 

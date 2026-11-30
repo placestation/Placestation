@@ -1,7 +1,7 @@
-From f37913535eeb9383004341f5955f01d0f7d2f083 Mon Sep 17 00:00:00 2001
+From da930b6c005672e25ec42bddfa2697b3f34c86d2 Mon Sep 17 00:00:00 2001
 From: Vishal Tejwani <placestation@zohomail.in>
 Date: Sat, 28 Nov 2026 19:46:54 +0000
-Subject: [PATCH 04/17] photonfeeder: Feed After Pick, reworked on top of PPWA
+Subject: [PATCH 04/18] photonfeeder: Feed After Pick, reworked on top of PPWA
  pick offset correction
 
 Advance the tape right after a successful pick so the next pocket is
@@ -27,16 +27,16 @@ Before Feed?" only pre-feeds when vacuum confirms the part.
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_011NiShcAfGsGvUAtrDHrphv
 ---
- .../openpnp/machine/photon/PhotonFeeder.java  | 180 ++++++++++++++++--
+ .../openpnp/machine/photon/PhotonFeeder.java  | 184 ++++++++++++++++--
  .../sheets/gui/FeederConfigurationWizard.java |  22 +++
  .../org/openpnp/translations.properties       |   4 +
- 3 files changed, 188 insertions(+), 18 deletions(-)
+ 3 files changed, 190 insertions(+), 20 deletions(-)
 
 diff --git a/src/main/java/org/openpnp/machine/photon/PhotonFeeder.java b/src/main/java/org/openpnp/machine/photon/PhotonFeeder.java
-index 17b25292..32ddebb4 100644
+index 018aeae7f4..ee736e54c0 100644
 --- a/src/main/java/org/openpnp/machine/photon/PhotonFeeder.java
 +++ b/src/main/java/org/openpnp/machine/photon/PhotonFeeder.java
-@@ -81,6 +81,30 @@ public class PhotonFeeder extends ReferenceFeeder implements PickOffsetCorrectab
+@@ -80,6 +80,30 @@ public class PhotonFeeder extends ReferenceFeeder implements PickOffsetCorrectab
      @Attribute(required = false)
      protected boolean moveWhileFeeding = true;
  
@@ -67,7 +67,7 @@ index 17b25292..32ddebb4 100644
      public PhotonFeeder() {
          Configuration.get().addListener(new ConfigurationListener.Adapter() {
              @Override
-@@ -196,6 +220,35 @@ public class PhotonFeeder extends ReferenceFeeder implements PickOffsetCorrectab
+@@ -195,6 +219,35 @@ public class PhotonFeeder extends ReferenceFeeder implements PickOffsetCorrectab
          this.moveWhileFeeding = moveWhileFeeding;
      }
  
@@ -103,7 +103,7 @@ index 17b25292..32ddebb4 100644
      @Override
      public void findIssues(Solutions solutions) {
          super.findIssues(solutions);
-@@ -416,6 +469,14 @@ public class PhotonFeeder extends ReferenceFeeder implements PickOffsetCorrectab
+@@ -415,6 +468,14 @@ public class PhotonFeeder extends ReferenceFeeder implements PickOffsetCorrectab
      }
  
      private void feed(Nozzle nozzle, int distance_HundredMicrons) throws Exception {
@@ -118,7 +118,7 @@ index 17b25292..32ddebb4 100644
          for (int i = 0; i <= photonProperties.getFeederCommunicationMaxRetry(); i++) {
              findSlotAddressIfNeeded();
              initializeIfNeeded();
-@@ -443,36 +504,69 @@ public class PhotonFeeder extends ReferenceFeeder implements PickOffsetCorrectab
+@@ -443,39 +504,72 @@ public class PhotonFeeder extends ReferenceFeeder implements PickOffsetCorrectab
              // Use expectedTimeToFeed to bound how long we will wait,
              // but use polling to check the status of the feed.
              Duration expectedFeedDuration = Duration.ofMillis(moveFeedForwardResponse.expectedTimeToFeed);
@@ -131,7 +131,8 @@ index 17b25292..32ddebb4 100644
 -                if (j == 0 && nozzle != null && Configuration.get().getMachine().isHomed() && getMoveWhileFeeding()) {
 -                    MovableUtils.moveToLocationAtSafeZ(nozzle, getPickLocation().deriveLengths(null, null, nozzle.getEffectiveSafeZ(), null));
 -                }
-+        throw new FeedFailureException("Failed to feed for an unknown reason. Is the feeder inserted?");
++        throw new FeedFailureException(Translations.getString(
++                "PhotonFeeder.Exception.FeedFailedUnknown")); //$NON-NLS-1$
 +    }
 +
 +    /**
@@ -159,22 +160,26 @@ index 17b25292..32ddebb4 100644
 -                if (moveFeedStatusResponse.error == ErrorTypes.NONE) {
 -                    return;
 -                } else if (moveFeedStatusResponse.error == ErrorTypes.COULD_NOT_REACH) {
--                    throw new FeedFailureException("Feeder could not reach its destination.");
+-                    throw new FeedFailureException(Translations.getString(
+-                            "PhotonFeeder.Exception.FeederCouldNotReachDestination")); //$NON-NLS-1$
 -                }
 +            if (moveFeedStatusResponse == null) {
 +                continue; // Timeout. retry after delay.
              }
  
--            throw new FeedFailureException("Feeder timed out when we requested a feed status update.");
+-            throw new FeedFailureException(Translations.getString(
+-                    "PhotonFeeder.Exception.FeedStatusTimedOut")); //$NON-NLS-1$
 +            if (moveFeedStatusResponse.error == ErrorTypes.NONE) {
 +                return;
 +            } else if (moveFeedStatusResponse.error == ErrorTypes.COULD_NOT_REACH) {
-+                throw new FeedFailureException("Feeder could not reach its destination.");
++                throw new FeedFailureException(Translations.getString(
++                        "PhotonFeeder.Exception.FeederCouldNotReachDestination")); //$NON-NLS-1$
 +            }
          }
  
--        throw new FeedFailureException("Failed to feed for an unknown reason. Is the feeder inserted?");
-+        throw new FeedFailureException("Feeder timed out when we requested a feed status update.");
+         throw new FeedFailureException(Translations.getString(
+-                "PhotonFeeder.Exception.FeedFailedUnknown")); //$NON-NLS-1$
++                "PhotonFeeder.Exception.FeedStatusTimedOut")); //$NON-NLS-1$
      }
  
      @Override
@@ -206,7 +211,7 @@ index 17b25292..32ddebb4 100644
          switch (getFeedOptions()) {
          case Normal:
              break;
-@@ -499,6 +593,7 @@ public class PhotonFeeder extends ReferenceFeeder implements PickOffsetCorrectab
+@@ -502,6 +596,7 @@ public class PhotonFeeder extends ReferenceFeeder implements PickOffsetCorrectab
      }
  
      public void feedOneMm() throws Exception {
@@ -214,7 +219,7 @@ index 17b25292..32ddebb4 100644
          feed(null, 10);
          pickOffsetCorrection.reset();
      }
-@@ -595,6 +690,9 @@ public class PhotonFeeder extends ReferenceFeeder implements PickOffsetCorrectab
+@@ -598,6 +693,9 @@ public class PhotonFeeder extends ReferenceFeeder implements PickOffsetCorrectab
      }
  
      public void setSlotAddress(Integer slotAddress) {
@@ -224,7 +229,7 @@ index 17b25292..32ddebb4 100644
          PhotonFeederSlots.Slot oldSlot = getSlot();
          Integer oldValue = this.slotAddress;
          String oldName = this.getName();
-@@ -668,6 +766,9 @@ public class PhotonFeeder extends ReferenceFeeder implements PickOffsetCorrectab
+@@ -671,6 +769,9 @@ public class PhotonFeeder extends ReferenceFeeder implements PickOffsetCorrectab
      }
  
      public void setHardwareId(String hardwareId) {
@@ -234,7 +239,7 @@ index 17b25292..32ddebb4 100644
          String oldValue = this.hardwareId;
          this.hardwareId = hardwareId;
  
-@@ -695,6 +796,7 @@ public class PhotonFeeder extends ReferenceFeeder implements PickOffsetCorrectab
+@@ -698,6 +799,7 @@ public class PhotonFeeder extends ReferenceFeeder implements PickOffsetCorrectab
      }
  
      public void setPartPitch(int partPitch) {
@@ -242,7 +247,7 @@ index 17b25292..32ddebb4 100644
          this.partPitch = partPitch;
          pickOffsetCorrection.reset();
      }
-@@ -806,8 +908,50 @@ public class PhotonFeeder extends ReferenceFeeder implements PickOffsetCorrectab
+@@ -809,8 +911,50 @@ public class PhotonFeeder extends ReferenceFeeder implements PickOffsetCorrectab
          }
      }
  
@@ -294,7 +299,7 @@ index 17b25292..32ddebb4 100644
      }
  
 diff --git a/src/main/java/org/openpnp/machine/photon/sheets/gui/FeederConfigurationWizard.java b/src/main/java/org/openpnp/machine/photon/sheets/gui/FeederConfigurationWizard.java
-index 61dba845..387503b2 100644
+index cbad5ca702..47d79f7ba7 100644
 --- a/src/main/java/org/openpnp/machine/photon/sheets/gui/FeederConfigurationWizard.java
 +++ b/src/main/java/org/openpnp/machine/photon/sheets/gui/FeederConfigurationWizard.java
 @@ -59,6 +59,8 @@ public class FeederConfigurationWizard extends AbstractConfigurationWizard {
@@ -306,7 +311,7 @@ index 61dba845..387503b2 100644
  	private final LocationButtonsPanel slotLocationPanel;
  
  	/**
-@@ -198,6 +200,10 @@ public class FeederConfigurationWizard extends AbstractConfigurationWizard {
+@@ -214,6 +216,10 @@ public class FeederConfigurationWizard extends AbstractConfigurationWizard {
  				FormSpecs.DEFAULT_ROWSPEC,
  				FormSpecs.RELATED_GAP_ROWSPEC,
  				FormSpecs.DEFAULT_ROWSPEC,
@@ -316,8 +321,8 @@ index 61dba845..387503b2 100644
 +				FormSpecs.DEFAULT_ROWSPEC,
  				FormSpecs.RELATED_GAP_ROWSPEC,}));
  		
- 		JLabel xOffsetLabel = new JLabel("X"); //$NON-NLS-1$
-@@ -264,6 +270,20 @@ public class FeederConfigurationWizard extends AbstractConfigurationWizard {
+ 		JLabel xOffsetLabel = new JLabel(Translations.getString("CommonWords.X")); //$NON-NLS-1$
+@@ -285,6 +291,20 @@ public class FeederConfigurationWizard extends AbstractConfigurationWizard {
  		locationPanel.add(moveWhileFeedingCheckBox, "4, 8, left, default"); //$NON-NLS-1$
  		moveWhileFeedingCheckBox.setToolTipText(Translations.getString("FeederConfigurationWizard.LocationPanel.moveWhileFeedingLabel.toolTipText"));
  
@@ -338,7 +343,7 @@ index 61dba845..387503b2 100644
  		contentPanel.add(new PocketCalibrationPanel(feeder));
  	}
  
-@@ -331,6 +351,8 @@ public class FeederConfigurationWizard extends AbstractConfigurationWizard {
+@@ -352,6 +372,8 @@ public class FeederConfigurationWizard extends AbstractConfigurationWizard {
  		bind(AutoBinding.UpdateStrategy.READ_WRITE, offsets, "rotation", rotOffsetTf, "text", doubleConverter); //$NON-NLS-1$ //$NON-NLS-2$
  
  		addWrappedBinding(feeder, "moveWhileFeeding", moveWhileFeedingCheckBox, "selected"); //$NON-NLS-1$ //$NON-NLS-2$
@@ -348,20 +353,20 @@ index 61dba845..387503b2 100644
  
  	private final Action findSlotAddressAction = new AbstractAction(Translations.getString("FeederConfigurationWizard.FindSlotAddressAction.Name")) { //$NON-NLS-1$
 diff --git a/src/main/resources/org/openpnp/translations.properties b/src/main/resources/org/openpnp/translations.properties
-index b5b564db..1848aa46 100644
+index 731ab5da0b..276cedbc98 100644
 --- a/src/main/resources/org/openpnp/translations.properties
 +++ b/src/main/resources/org/openpnp/translations.properties
-@@ -389,6 +389,10 @@ FeederConfigurationWizard.InfoPanel.slotAddressLabel.text=Slot Address\:
- FeederConfigurationWizard.LocationPanel.Border.title=Location
+@@ -1617,6 +1617,10 @@ FeederConfigurationWizard.LocationPanel.Border.title=Location
+ FeederConfigurationWizard.LocationPanel.ZLabel.text=Z
  FeederConfigurationWizard.LocationPanel.moveWhileFeedingLabel.text=Move While Feeding?
- FeederConfigurationWizard.LocationPanel.moveWhileFeedingLabel.toolTipText=move the nozzle above the pick location while feeding the part.
+ FeederConfigurationWizard.LocationPanel.moveWhileFeedingLabel.toolTipText=Move the nozzle above the pick location while feeding the part.
 +FeederConfigurationWizard.LocationPanel.feedAfterPickLabel.text=Feed After Pick?
 +FeederConfigurationWizard.LocationPanel.feedAfterPickLabel.toolTipText=Advance the tape right after a pick, so the next part is ready when the nozzle returns.
 +FeederConfigurationWizard.LocationPanel.verifyPickBeforeFeedLabel.text=Verify Pick Before Feed?
 +FeederConfigurationWizard.LocationPanel.verifyPickBeforeFeedLabel.toolTipText=Only feed after pick when the vacuum sensor confirms the part is on the nozzle (needs part-on detection after pick).
  FeederConfigurationWizard.LocationPanel.offsetLabel.text=Part Offset
+ FeederConfigurationWizard.LocationPanel.offsetLabel.toolTipText=Part pick offset relative to the slot location.
  FeederConfigurationWizard.LocationPanel.rotationOffsetLabel.text=Rotation
- FeederConfigurationWizard.LocationPanel.slotLocationLabel.text=Slot Location
 -- 
-2.34.1
+2.43.0
 

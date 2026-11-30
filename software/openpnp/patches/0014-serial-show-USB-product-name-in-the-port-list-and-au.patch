@@ -1,7 +1,7 @@
-From 90bf04ec3054fa55b64ca97a46527170746c4b2a Mon Sep 17 00:00:00 2001
+From 151e00a065b0f49a7bab7056ceaa95429b71a6fc Mon Sep 17 00:00:00 2001
 From: Vishal Tejwani <placestation@zohomail.in>
 Date: Sun, 29 Nov 2026 14:28:46 +0000
-Subject: [PATCH 14/17] serial: show USB product name in the port list and
+Subject: [PATCH 14/18] serial: show USB product name in the port list and
  auto-pick the PlaceStation port
 
 macOS port names (cu.usbmodem...) contain the controller's serial number,
@@ -17,7 +17,7 @@ Claude-Session: https://claude.ai/code/session_011NiShcAfGsGvUAtrDHrphv
  2 files changed, 62 insertions(+)
 
 diff --git a/src/main/java/org/openpnp/machine/reference/driver/SerialPortCommunications.java b/src/main/java/org/openpnp/machine/reference/driver/SerialPortCommunications.java
-index bca254ae..4e1063b9 100644
+index bca254ae51..4e1063b980 100644
 --- a/src/main/java/org/openpnp/machine/reference/driver/SerialPortCommunications.java
 +++ b/src/main/java/org/openpnp/machine/reference/driver/SerialPortCommunications.java
 @@ -4,6 +4,7 @@ import java.io.IOException;
@@ -87,7 +87,7 @@ index bca254ae..4e1063b9 100644
          SerialPort[] ports = SerialPort.getCommPorts();
          ArrayList<String> portNames = new ArrayList<>();
 diff --git a/src/main/java/org/openpnp/machine/reference/driver/wizards/AbstractReferenceDriverConfigurationWizard.java b/src/main/java/org/openpnp/machine/reference/driver/wizards/AbstractReferenceDriverConfigurationWizard.java
-index 4b0bdb67..eb85c56a 100644
+index 4b0bdb6766..eb85c56a1e 100644
 --- a/src/main/java/org/openpnp/machine/reference/driver/wizards/AbstractReferenceDriverConfigurationWizard.java
 +++ b/src/main/java/org/openpnp/machine/reference/driver/wizards/AbstractReferenceDriverConfigurationWizard.java
 @@ -343,6 +343,23 @@ public class AbstractReferenceDriverConfigurationWizard extends AbstractConfigur
@@ -115,5 +115,5 @@ index 4b0bdb67..eb85c56a 100644
              boolean exists = false;
              String[] portNames = SerialPortCommunications.getPortNames();
 -- 
-2.34.1
+2.43.0
 

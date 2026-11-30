@@ -133,7 +133,9 @@ See [`firmware/marlin/README.md`](./firmware/marlin/README.md).
 **Files:** `software/openpnp/patches/`, `software/openpnp/machine-config/`
 **License:** GPLv3 (patches), MIT (configuration)
 
+- **Rebased on official OpenPnP `test`** (which now includes Press Play Walk Away and nozzle reach).
 - **Feed After Pick** for Photon feeders, reworked on top of the PPWA pick-offset correction.
+- **Planner diagnostics:** when no nozzle can reach a placement, the error names the placement, the nozzle and the reason.
 - **Camera crash fix:** reopening or closing a camera no longer crashes OpenPnP in `libopenpnp-capture`.
 - **Self-verifying visual homing**, nozzle tip calibration retry during homing, **lost-step guard** during jobs.
 - **Fast failure and reconnect** when the controller's serial link drops, instead of a 30–60 s freeze.
